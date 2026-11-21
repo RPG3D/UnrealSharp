@@ -7,10 +7,11 @@ namespace UnrealSharp.Plugins;
 
 public static class PluginLoader
 {
-	private static readonly Dictionary<string, Plugin> Plugins = [];
+	private static readonly Dictionary<string, Plugin> Plugins = new(StringComparer.OrdinalIgnoreCase);
 
 	public static Assembly? LoadPlugin(string assemblyPath, bool isCollectible)
 	{
+		Plugin? newPlugin = null;
 		try
 		{
 			AssemblyName assemblyName = new AssemblyName(Path.GetFileNameWithoutExtension(assemblyPath));
@@ -21,6 +22,7 @@ public static class PluginLoader
 			}
 
 			Plugin plugin = new Plugin(assemblyName, isCollectible, assemblyPath);
+			newPlugin = plugin;
 			Plugins.Add(assemblyName.Name!, plugin);
 
 			if (!plugin.Load())
@@ -34,6 +36,7 @@ public static class PluginLoader
 		}
 		catch (Exception ex)
 		{
+			if (newPlugin != null) Plugins.Remove(newPlugin.AssemblyName.Name!);
 			LogUnrealSharpPlugins.LogError($"An error occurred while loading the plugin: {ex.Message}");
 		}
 

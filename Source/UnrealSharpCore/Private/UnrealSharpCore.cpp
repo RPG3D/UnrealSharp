@@ -6,6 +6,7 @@
 #include "Logging/StructuredLog.h"
 #include "Properties/CSPropertyGeneratorManager.h"
 #include "Modules/ModuleManager.h"
+#include <cstdlib>
 
 #define LOCTEXT_NAMESPACE "FUnrealSharpCoreModule"
 
@@ -19,7 +20,10 @@ void FUnrealSharpCoreModule::StartupModule()
 		if (UnrealSharp::Dialogs::IsHeadless())
 		{
 			UE_LOGFMT(LogUnrealSharp, Error, "UnrealSharp could not be initialized, see the errors above. Exiting.");
-			FPlatformMisc::RequestExitWithStatus(true, 1);
+			// Initialization has not completed. Fail the unattended build without
+			// entering platform crash/UI recovery or losing its nonzero exit code.
+			GLog->Flush();
+			std::_Exit(EXIT_FAILURE);
 			return;
 		}
 

@@ -2,6 +2,7 @@
 
 #include "CSManagedAssembly.h"
 #include "CSObjectID.h"
+#include "UObject/GCObject.h"
 #include "CSManager.generated.h"
 
 class UCSScriptStruct;
@@ -20,6 +21,7 @@ class UCSManager : public UObject, public FUObjectArray::FUObjectDeleteListener
 	GENERATED_BODY()
 public:
 	void Initialize();
+	virtual void BeginDestroy() override;
 	
 	// FUObjectDeleteListener overrides
 	virtual void NotifyUObjectDeleted(const UObjectBase* Object, int32 Index) override;
@@ -118,19 +120,19 @@ public:
 	TMap<FCSObjectID, TMap<FCSObjectID, TSharedPtr<FGCHandle>>>& GetManagedInterfaceWrappers() { return ManagedInterfaceWrapperHandles; }
 
 private:
+	friend struct FCSManagerGCReferences;
 	void InitialAssemblyLoad();
 	void OnEnginePreExit() { GUObjectArray.RemoveUObjectDeleteListener(this); }
 
-	UPROPERTY(Transient)
+	// Independent collector retains late references even when the startup manager
+	// belongs to UE's permanent/disregard pool.
+	TUniquePtr<FGCObject> GCReferences;
 	TArray<TObjectPtr<UPackage>> ManagedPackages;
 
-	UPROPERTY(Transient)
 	TObjectPtr<UPackage> GlobalManagedPackage;
 	
-	UPROPERTY(Transient)
 	TMap<FCSObjectID, TObjectPtr<UCSManagedAssembly>> PackageToManagedAssembly;
 
-	UPROPERTY(Transient)
 	TMap<FName, TObjectPtr<UCSManagedAssembly>> Assemblies;
 	
 	TMap<FCSObjectID, TSharedPtr<FGCHandle>> ManagedObjectHandles;

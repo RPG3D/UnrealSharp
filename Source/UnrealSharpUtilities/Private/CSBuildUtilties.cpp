@@ -9,6 +9,7 @@
 #include "IUATHelperModule.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/MonitoredProcess.h"
+#include "Misc/ScopeExit.h"
 #include "Styling/SlateStyleRegistry.h"
 
 #define LOCTEXT_NAMESPACE "UnrealSharpBuildUtilities"
@@ -17,6 +18,26 @@ bool UnrealSharp::Build::InvokeUnrealSharpAutomation(const FString& BuildAction,
 {
 	FString Arguments;
 	BuildArguments(BuildAction, ActionArgs, Arguments);
+
+	// A hosted Cook already runs under UAT. Reuse its compiled automation
+	// modules and follow UAT's child-instance protocol; still build user C#.
+	const bool bHostedCook = IsRunningCookCommandlet();
+	const FString PreviousMutex = FPlatformMisc::GetEnvironmentVariable(TEXT("uebp_UATMutexNoWait"));
+	const FString PreviousChild = FPlatformMisc::GetEnvironmentVariable(TEXT("uebp_UATChildInstance"));
+	if (bHostedCook)
+	{
+		Arguments += TEXT(" -NoCompileUAT -NoCompile");
+		FPlatformMisc::SetEnvironmentVar(TEXT("uebp_UATMutexNoWait"), TEXT("1"));
+		FPlatformMisc::SetEnvironmentVar(TEXT("uebp_UATChildInstance"), TEXT("1"));
+	}
+	ON_SCOPE_EXIT
+	{
+		if (bHostedCook)
+		{
+			FPlatformMisc::SetEnvironmentVar(TEXT("uebp_UATMutexNoWait"), *PreviousMutex);
+			FPlatformMisc::SetEnvironmentVar(TEXT("uebp_UATChildInstance"), *PreviousChild);
+		}
+	};
 
 	int32 ReturnCode = 0;
 	FString Output;

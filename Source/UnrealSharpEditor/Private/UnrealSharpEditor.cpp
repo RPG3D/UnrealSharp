@@ -93,7 +93,10 @@ void FUnrealSharpEditorModule::StartupModule()
 	
 	UCSManager::Get().AddOrExecuteOnManagerInitialized(FCSManagerInitializedEvent::FDelegate::CreateLambda([this](UCSManager& Manager)
 	{
-		Manager.LoadPluginAssemblyByName("UnrealSharp.Editor");
+		if (!Manager.LoadPluginAssemblyByName("UnrealSharp.Editor"))
+		{
+			UE_LOGFMT(LogUnrealSharpEditor, Fatal, "Required editor assembly failed to load: UnrealSharp.Editor");
+		}
 	}));
 }
 

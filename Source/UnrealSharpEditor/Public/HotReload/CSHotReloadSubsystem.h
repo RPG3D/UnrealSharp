@@ -102,7 +102,7 @@ private:
 	EHotReloadStatus CurrentHotReloadStatus = EHotReloadStatus::Inactive;
 	bool bIsHotReloadPaused = false;
 
-	TArray<FString> WatchingDirectories;
+	TArray<FName> WatchingProjects;
 
 	TMap<FName, TArray<FFileChangeData>> PendingFileChanges;
 

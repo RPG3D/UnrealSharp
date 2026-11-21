@@ -256,7 +256,8 @@ bool UCSHotReloadSubsystem::Tick(float DeltaTime)
 
 void UCSHotReloadSubsystem::AddDirectoryToWatch(const FString& Directory, FName ProjectName)
 {
-	if (WatchingDirectories.Contains(Directory))
+	// Multiple ordinary projects can share sources in the same directory.
+	if (WatchingProjects.Contains(ProjectName))
 	{
 		return;
 	}
@@ -274,7 +275,7 @@ void UCSHotReloadSubsystem::AddDirectoryToWatch(const FString& Directory, FName 
 		IDirectoryWatcher::FDirectoryChanged::CreateUObject(this, &UCSHotReloadSubsystem::HandleScriptFileChanges, ProjectName),
 		Handle);
 
-	WatchingDirectories.Add(Directory);
+	WatchingProjects.Add(ProjectName);
 }
 
 void UCSHotReloadSubsystem::PauseHotReload(const FString& Reason)

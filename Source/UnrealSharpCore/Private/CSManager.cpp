@@ -19,8 +19,27 @@
 
 UCSManager* UCSManager::Instance = nullptr;
 
+struct FCSManagerGCReferences final : FGCObject
+{
+	explicit FCSManagerGCReferences(UCSManager& InOwner) : Owner(InOwner) {}
+
+	void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+		Collector.AddReferencedObject(Owner.GlobalManagedPackage);
+		for (auto& Package : Owner.ManagedPackages) Collector.AddReferencedObject(Package);
+		for (auto& Entry : Owner.Assemblies) Collector.AddReferencedObject(Entry.Value);
+		for (auto& Entry : Owner.PackageToManagedAssembly) Collector.AddReferencedObject(Entry.Value);
+	}
+
+	FString GetReferencerName() const override { return TEXT("UnrealSharp.CSManager"); }
+
+private:
+	UCSManager& Owner;
+};
+
 void UCSManager::Initialize()
 {
+	GCReferences = MakeUnique<FCSManagerGCReferences>(*this);
 	GlobalManagedPackage = FindOrAddManagedPackage(FCSNamespace(TEXT("UnrealSharp")));
 	
 	FCoreDelegates::OnPreExit.AddUObject(this, &UCSManager::OnEnginePreExit);
@@ -30,6 +49,12 @@ void UCSManager::Initialize()
 	
 	bHasInitialized = true;
 	OnInitialized.Broadcast(*this);
+}
+
+void UCSManager::BeginDestroy()
+{
+	GCReferences.Reset();
+	Super::BeginDestroy();
 }
 
 void UCSManager::NotifyUObjectDeleted(const UObjectBase* Object, int32 Index)
@@ -154,7 +179,10 @@ void UCSManager::InitialAssemblyLoad()
 		
 		for (const FString& Path : Manifest.AssemblyPaths)
 		{
-			LoadAssemblyByPath(Path, Manifest.bCollectible);
+			if (!LoadAssemblyByPath(Path, Manifest.bCollectible))
+			{
+				UE_LOGFMT(LogUnrealSharp, Fatal, "Required startup assembly failed to load: {0} (manifest: {1})", Path, Manifest.Name);
+			}
 		}
 	}
 }
