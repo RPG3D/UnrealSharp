@@ -19,14 +19,18 @@ bool UnrealSharp::Build::InvokeUnrealSharpAutomation(const FString& BuildAction,
 	FString Arguments;
 	BuildArguments(BuildAction, ActionArgs, Arguments);
 
-	// A hosted Cook already runs under UAT. Reuse its compiled automation
-	// modules and follow UAT's child-instance protocol; still build user C#.
-	const bool bHostedCook = IsRunningCookCommandlet();
+	// UAT exports both paths in CommandEnvironment before launching commandlets.
+	// A standalone Cook has no inherited UAT context and uses the normal launcher.
+	const bool bHostedCook = IsRunningCookCommandlet()
+		&& !FPlatformMisc::GetEnvironmentVariable(TEXT("uebp_EngineSavedFolder")).IsEmpty()
+		&& !FPlatformMisc::GetEnvironmentVariable(TEXT("uebp_LogFolder")).IsEmpty();
 	const FString PreviousMutex = FPlatformMisc::GetEnvironmentVariable(TEXT("uebp_UATMutexNoWait"));
 	const FString PreviousChild = FPlatformMisc::GetEnvironmentVariable(TEXT("uebp_UATChildInstance"));
 	if (bHostedCook)
 	{
-		Arguments += TEXT(" -NoCompileUAT -NoCompile");
+		// Skip rebuilding the running UAT executable, but let its script-module
+		// cache discover/build automation modules on a clean project as usual.
+		Arguments += TEXT(" -NoCompileUAT");
 		FPlatformMisc::SetEnvironmentVar(TEXT("uebp_UATMutexNoWait"), TEXT("1"));
 		FPlatformMisc::SetEnvironmentVar(TEXT("uebp_UATChildInstance"), TEXT("1"));
 	}
