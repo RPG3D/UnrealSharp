@@ -94,4 +94,4 @@ Android 和 iOS、Mono 和 CoreCLR 都应分别有结果。一个组合通过，
 
 交付前，应能说明新增了哪些能力、每处直接上游修改为何必要、哪些旧方案已被舍弃，以及当前验证还覆盖不到哪里。这样下一次更新上游时，维护者能够重新作出判断，而无需默认继承本轮全部设计。
 
-本分支的具体实现和验证范围见 [MOBILE_REVIEW.txt](MOBILE_REVIEW.txt)，构建与发布入口见 [README.md](README.md)。
+本分支的具体实现和验证范围见 [MOBILE_REVIEW.txt](MOBILE_REVIEW.txt)，构建与发布入口见 [README_Mobile.md](README_Mobile.md)。

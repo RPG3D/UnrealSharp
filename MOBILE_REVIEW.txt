@@ -2,13 +2,13 @@ UnrealSharp 移动端实现与验证记录
 
 用途与范围
 保留本次移植补丁的理由、当前代码归属和验证边界，供后续更新上游时逐项复核。
-长期移植思路见 MOBILE_PORTING_GUIDE.md，发布操作见 README.md。
+长期移植思路见 MOBILE_PORTING_GUIDE.md，发布操作见 README_Mobile.md。
 本记录随代码维护，不继续累加临时提交号、重试过程或设备操作流水。
 
-上游基线为 main 947b6ae5，mobile20261021作为问题与方案参考。
+上游基线为 main 947b6ae5（2026年11月28日检查时 upstream/main 为 2efa04da，尚未合并），mobile20261021作为问题与方案参考。
 目标为Android/iOS arm64，Mono与CoreCLR。托管项目目标为net10.0。
 本次使用现有本地SDK载荷：Mono .NET 10、CoreCLR .NET 11；运行时源码核验依据其载荷记录。
-DotNetRuntimeSDK固定在86976ca8，相对66a9523c只调整一处managed staging规则。
+DotNetRuntimeSDK固定在0fcd948f：86976ca8统一Mono设备/Simulator的managed目录为IOS，0fcd948f增加Android cryptography JNI初始化（运行时匹配的helper JAR、shrink保留JNI类、托管启动前经JVM装载crypto PAL）。
 
 当前代码归属及补丁理由
 
@@ -47,7 +47,7 @@ Build/Scripts/BuildCommands/BuildEmitLoadOrder.cs
 Build/Scripts/BuildCommands/PackageProject.cs
 Build/Scripts/BuildCommands/PackageProject_Mobile.cs
 Build/Scripts/BuildCommands/PackageProjectMobile.cs
-  PackageProject.cs保留桌面编排，并提供复用的bindings、glue、user及load-order步骤。
+  PackageProject.cs保留桌面编排，并提供复用的bindings、glue、user及load-order步骤；Android/iOS入口改为要求使用PackageProjectMobile。
   PackageProject_Mobile.cs负责framework-dependent RID发布、分析器输出与用户构建图隔离、发布引用参数。
   PackageProjectMobile.cs负责目标约束、内容目录、发布锁、备份恢复、native资产检查和发布戳。
   发布成功才替换旧输出；恢复按Plugins.dll和完成标记判断，避免把BCL-only目录误认为完整发布。
@@ -65,7 +65,7 @@ UnrealSharp.uplugin
 .gitmodules
 Source/ThirdParty/DotNetRuntimeSDK
   平台白名单包含Android/IOS，声明并固定SDK子模块。
-  SDK仅统一Mono设备/Simulator的managed内容目录为IOS；native载荷仍按架构选择。
+  SDK统一Mono设备/Simulator的managed内容目录为IOS，并为Android cryptography提供运行时匹配的helper JAR与JNI初始化；native载荷仍按架构选择。
 
 4. 解释器原生调用
 Managed/UnrealSharp/UnrealSharp.SourceGenerators/NativeCallbacksWrapperGenerator.cs
@@ -125,9 +125,27 @@ Source/UnrealSharpCore/Private/Binds/Bind_UCoreUObject.cpp
 Managed/UnrealSharp/UnrealSharp.GlueGenerator/UnrealSharp.GlueGenerator/StringBuilderExtensions.cs
   另以global::限定typeof注册类型，避免用户类与命名空间同名时解析错误。
 
+7. 标准加载、热重载与Cook修订（2026年11月24/25日）
+Managed/UnrealSharp/UnrealSharp.Plugins/PluginLoader.cs
+  Plugin表改为大小写不敏感；加载抛异常时先移除半初始化条目，避免同一程序集名后续被误判为已加载。
+Source/UnrealSharpCore/Private/CSManager.cpp
+Source/UnrealSharpCore/Public/CSManager.h
+  用独立FGCObject持有ManagedPackages、GlobalManagedPackage、Assemblies及PackageToManagedAssembly，不再依赖UPROPERTY；BeginDestroy释放。启动清单中的必需程序集加载失败改为Fatal。
+Source/UnrealSharpCore/Private/Functions/CSFunction.cpp
+  Editor下跳过临时Skeleton类的方法解析，避免类型初始化早于生成类原生函数；更新方法句柄后再检查有效性。
+Source/UnrealSharpEditor/Private/UnrealSharpEditor.cpp
+  UnrealSharp.Editor加载失败改为Fatal，不再静默继续。
+Source/UnrealSharpEditor/Private/HotReload/CSHotReloadSubsystem.cpp
+Source/UnrealSharpEditor/Public/HotReload/CSHotReloadSubsystem.h
+  去重键从目录改为ProjectName，避免同目录下多个普通csproj只监视第一个。
+Source/UnrealSharpCore/Private/UnrealSharpCore.cpp
+  无头初始化失败时flush日志后以_Exit(EXIT_FAILURE)退出，避免进入平台崩溃/UI恢复流程并丢失非零退出码。
+Source/UnrealSharpUtilities/Private/CSBuildUtilties.cpp
+  Hosted Cook通过uebp_EngineSavedFolder/uebp_LogFolder确认继承的UAT上下文，设置child-instance环境并只加-NoCompileUAT；standalone Cook走普通启动器；环境变量由scope exit恢复。
+
 验证结果及适用范围
 
-2026年11月19日，使用独立SharpDemo验证副本、本机UE5.9和缓存SDK完成验证。
+目前移动端主要在UE5.9配合Pal3.Unreal验证。2026年11月19日的下述记录使用独立SharpDemo（Pal3.Unreal）验证副本、本机UE5.9和缓存SDK完成。
 移动端使用arm64设备：Android 24122RKC7C、iPad Air 7/iPadOS 27.2.1。
 组合                  编译与发布    签名打包    安装、Gameplay与SMOKE PASS
 Android Mono          通过          通过        通过
@@ -148,14 +166,18 @@ Android CoreCLR另验证开始新游戏、视频播放及跳过后的引擎场�
 加载夹具覆盖物理目录、外部依赖、Default共享和实体collectible程序集；它们不等于移动UFS collectible完整验证。
 
 初轮在本机CoreCLR Mac Editor下通过UHT及完整Editor构建。
-结构整理后的桌面宿主正文与上游一致，但未追加完整桌面原生目标重建；旧缓存的独立检查因PCH/UHT路径失效未形成有效编译证据。
+结构整理后的桌面宿主正文与上游一致；2026年11月24日修复的验证包含Mac原生构建。旧缓存的独立检查因PCH/UHT路径失效未形成有效编译证据。
 验证副本使用本机引擎需要的两个可选UGP空钩子及文件式Cook，这些条件不属于插件的通用部署要求。
 
+2026年11月24日，标准加载与热重载修订后完成：15项production-loader/project检查；Mac原生构建；同目录独立reload修复前后对照；两个实际游戏Frontend在Editor中重编译、reload并执行；场景/存档/GC回归；Android/iOS标准managed发布；完整Mac Cook重建脏C#；C#编译失败退出Editor-Cmd=1/UAT=25。未产出新APK/IPA，未重跑移动CoreCLR、Shipping/R8或耐久。
+2026年11月25日，冷缓存Cook修订后完成三个冷缓存Cook入口、两个探测项目的C#重建及编译失败退出码验证。
+
 仍需单独验证
+- 2026年11月24/25日修复后的新APK/IPA与真机；移动CoreCLR、Shipping/R8和长时间运行未重跑。
 - 其他真机、系统版本、长时间运行和完整游戏流程。
 - 低版本iOS：现有Mono CoreLib AOT对象带iOS26.5标记，项目目标为17.0，当前设备运行通过不能覆盖低版本兼容性。
 - UE5.6至5.8的实际引擎构建；条件代码与props检查不能替代真实构建。
-- iOS Simulator实际执行、移动UFS collectible、完整Mono Editor热重载及移动PDB调试。
+- iOS Simulator实际执行、移动UFS collectible、完整Mono Editor热重载及移动PDB调试（11月24日验证的是Editor热重载，未单独覆盖Mono Editor）。
 - installed插件分发与复杂原生NuGet资产的完整设备集成。
 
 后续维护要求
@@ -164,8 +186,6 @@ Android CoreCLR另验证开始新游戏、视频播放及跳过后的引擎场�
 代码改变时同步更新本记录的文件归属、保留理由和验证范围；删除上游已覆盖的补丁时一并删除对应说明。
 
 本机证据索引
-以下目录是本次排查辅助，未随源码分发，也不保证跨机器或临时目录清理后仍可取得。
-/private/tmp/unrealsharp-review-61120：初轮审查、生成器/发布/加载夹具及构建记录。
-/private/tmp/unrealsharp-ipad-crash：对齐断言现场、负对照和实际生成代码复现。
-/private/tmp/unrealsharp-refactor-61120：结构整理前后输出对比、四组合构建归档与真机日志。
-未来验证应针对当时的代码和环境生成新证据，不能仅凭这些路径或本次结果宣布通过。
+本次排查证据保存在本机临时目录，未随源码分发；2026年11月28日检查时以下目录均已不存在：
+unrealsharp-review-61120、unrealsharp-ipad-crash、unrealsharp-refactor-61120（均位于/private/tmp）。
+后续验证应针对当时的代码和环境重新生成证据，不能凭本次结果或旧路径宣布通过。
