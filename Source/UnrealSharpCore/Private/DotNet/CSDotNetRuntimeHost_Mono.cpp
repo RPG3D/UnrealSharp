@@ -134,16 +134,16 @@ namespace
 bool FCSDotNetRuntimeHost::InitializeManagedRuntime()
 {
 	FCSInitializationResult Result;
+	// Initialization is mandatory. UE's Fatal logger is [[noreturn]]; a
+	// return after either failure log triggers MSVC C4702 (unreachable code).
 	if (!InitializeMono(UnrealSharp::Paths::GetUserAssemblyDirectory(), Result))
 	{
 		UE_LOGFMT(LogUnrealSharp, Fatal, "Failed to initialize the Mono host.");
-		return false;
 	}
 
 	if (!Result.bSuccess)
 	{
 		UE_LOGFMT(LogUnrealSharp, Fatal, "Failed to initialize UnrealSharp! Exception:\n{0}", FString(StringCast<TCHAR>(Result.Message)));
-		return false;
 	}
 
 #if !UE_BUILD_SHIPPING && !PLATFORM_ANDROID && !PLATFORM_IOS

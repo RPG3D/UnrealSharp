@@ -161,14 +161,14 @@ public class ArrayCopyMarshaller<T>
                 return;
             }
 
-            var enumerable = obj.ToList();
+            var enumerable = MarshallingCollection.AsIndexed(obj);
             int count = enumerable.Count;
             
             Bind_FArrayProperty.CallInitializeArray(_nativeProperty, mirror, count);
             
             for (int i = 0; i < count; ++i)
             {
-                _innerTypeToNative(mirror->Data, i, enumerable.ElementAt(i));
+                _innerTypeToNative(mirror->Data, i, enumerable[i]);
             }
         }
     }
