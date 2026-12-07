@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using AutomationTool;
 using UnrealBuildTool;
 using UnrealSharp.Automation.Utilities;
@@ -36,16 +37,68 @@ public class BuildEmitLoadOrder : BuildCommand
             Priority = ParseParamInt("Priority")
         };
 
-        List<string> BuildArguments = BuildSolutionArguments(OutputPath);
-
         string? SharedBuildRoot = string.IsNullOrEmpty(ParseOptionalStringParam("Project")) ? null : this.GetUnrealSharpRootFolder();
-        BuildCommands.BuildSolution.RunBuild(SolutionPath, TargetConfiguration, publish: true, BuildArguments, SharedBuildRoot);
-        
-        EmitLoadOrder(Projects, LoadOrderName, OutputPath, Options);
+        string GlueManifest = Path.Combine(OutputPath, AssemblyUtilities.MakeLoadOrderFileName(LoadOrderUtilities.GlueLoadOrderName));
+        bool IsolatePublish = LoadOrderName == LoadOrderUtilities.UserLoadOrderName && File.Exists(GlueManifest);
+        // Incremental publish can delete previously copied references. Keep
+        // its output away from the glue DLLs still in use by other projects.
+        string PublishPath = IsolatePublish
+            ? Path.Combine(SolutionPath, "Publish", Guid.NewGuid().ToString("N"))
+            : OutputPath;
+        try
+        {
+            BuildCommands.BuildSolution.RunBuild(SolutionPath, TargetConfiguration, publish: true,
+                BuildSolutionArguments(PublishPath), SharedBuildRoot);
+            EmitLoadOrder(Projects, LoadOrderName, PublishPath, Options);
+            if (IsolatePublish)
+            {
+                CopyUserPublish(PublishPath, OutputPath, GlueManifest);
+            }
+        }
+        finally
+        {
+            if (IsolatePublish && Directory.Exists(PublishPath))
+            {
+                Directory.Delete(PublishPath, recursive: true);
+            }
+        }
         if (LoadOrderName == LoadOrderUtilities.UserLoadOrderName)
         {
             AddLaunchSettings(this, Projects);
         }
+    }
+
+    private static void CopyUserPublish(string source, string destination, string glueManifest)
+    {
+        string userManifest = AssemblyUtilities.MakeLoadOrderFileName(LoadOrderUtilities.UserLoadOrderName);
+        string sourceManifest = Path.Combine(source, userManifest);
+        var glueAssemblies = AssemblyUtilities.ReadLoadOrder(glueManifest).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var userAssemblies = AssemblyUtilities.ReadLoadOrder(sourceManifest);
+        foreach (string name in userAssemblies)
+        {
+            if (glueAssemblies.Contains(name))
+            {
+                throw new AutomationException($"Managed user assembly '{name}' conflicts with a generated glue assembly.");
+            }
+        }
+
+        var protectedFiles = glueAssemblies.SelectMany(name =>
+            new[] { name + ".dll", name + ".pdb", name + ".deps.json", name + ".runtimeconfig.json" })
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        protectedFiles.Add(Path.GetFileName(glueManifest));
+        protectedFiles.Add(userManifest);
+        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(source, file);
+            if (protectedFiles.Contains(relative))
+            {
+                continue;
+            }
+            string target = Path.Combine(destination, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, overwrite: true);
+        }
+        File.Copy(sourceManifest, Path.Combine(destination, userManifest), overwrite: true);
     }
     
     public static void EmitLoadOrder(IEnumerable<string> projectFiles, string loadOrderName, string outputPath, LoadOrderOptions options)
