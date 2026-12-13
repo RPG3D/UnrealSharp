@@ -142,12 +142,17 @@ public class ArrayCopyMarshaller<T>
     private readonly IntPtr _nativeProperty;
     private readonly MarshallingDelegates<T>.ToNative _innerTypeToNative;
     private readonly MarshallingDelegates<T>.FromNative _innerTypeFromNative;
+    private readonly bool _copyBytes;
 
     public ArrayCopyMarshaller(IntPtr nativeProperty, MarshallingDelegates<T>.ToNative toNative, MarshallingDelegates<T>.FromNative fromNative)
     {
         _nativeProperty = nativeProperty;
         _innerTypeFromNative = fromNative;
         _innerTypeToNative = toNative;
+        // Only the built-in byte writer promises a contiguous, byte-for-byte
+        // representation. Custom writers must still be invoked per element.
+        _copyBytes = typeof(T) == typeof(byte) &&
+            Delegate.Equals(toNative, (MarshallingDelegates<byte>.ToNative)BlittableMarshaller<byte>.ToNative);
     }
 
     public void ToNative(IntPtr nativeBuffer, int arrayIndex, IEnumerable<T> obj)
@@ -165,6 +170,20 @@ public class ArrayCopyMarshaller<T>
             int count = enumerable.Count;
             
             Bind_FArrayProperty.CallInitializeArray(_nativeProperty, mirror, count);
+            if (_copyBytes && count > 0)
+            {
+                Span<byte> destination = new(mirror->Data.ToPointer(), count);
+                if (enumerable is byte[] bytes)
+                {
+                    bytes.AsSpan().CopyTo(destination);
+                    return;
+                }
+                if (enumerable is List<byte> list)
+                {
+                    CollectionsMarshal.AsSpan(list).CopyTo(destination);
+                    return;
+                }
+            }
             
             for (int i = 0; i < count; ++i)
             {
