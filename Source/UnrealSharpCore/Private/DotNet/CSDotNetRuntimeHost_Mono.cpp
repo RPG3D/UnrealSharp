@@ -23,6 +23,10 @@
 #include <mono/metadata/threads.h>
 #include <mono/utils/mono-logger.h>
 
+#if PLATFORM_ANDROID && !UE_BUILD_SHIPPING
+#include <stdlib.h>
+#endif
+
 #if PLATFORM_IOS
 #include <dlfcn.h>
 #include <mono/utils/mono-dl-fallback.h>
@@ -217,6 +221,22 @@ bool FCSDotNetRuntimeHost::InitializeMono(const FString& WorkingDirectory, FCSIn
 	mono_aot_register_module(static_cast<void**>(mono_aot_module_System_Private_CoreLib_info));
 #endif
 
+#if PLATFORM_ANDROID && !UE_BUILD_SHIPPING
+	// Only an explicit profiling launch with an adb-provisioned port may opt in.
+	// Connect to loopback via adb reverse; never listen or wait for a profiler.
+	FString PortText;
+	if (FParse::Param(FCommandLine::Get(), TEXT("MonoProfile")) &&
+		FFileHelper::LoadFileToString(PortText, *(FPaths::ProjectSavedDir() / TEXT("Profiling/MonoProfile.port"))))
+	{
+		PortText.TrimStartAndEndInline();
+		const int32 Port = PortText.Len() <= 5 ? FCString::Atoi(*PortText) : 0;
+		if (Port >= 1024 && Port <= 65535 && PortText == FString::FromInt(Port))
+		{
+			const FString Endpoint = FString::Printf(TEXT("127.0.0.1:%d,connect,nosuspend"), Port);
+			setenv("DOTNET_DiagnosticPorts", TCHAR_TO_UTF8(*Endpoint), 0);
+		}
+	}
+#endif
 	mono_config_parse(nullptr);
 	mono_set_signal_chaining(true);
 	mono_set_crash_chaining(true);
