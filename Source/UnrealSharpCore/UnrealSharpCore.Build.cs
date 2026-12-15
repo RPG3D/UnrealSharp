@@ -7,10 +7,12 @@ public class UnrealSharpCore : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-        if (!Target.bBuildEditor && Target.ProjectFile != null
-            && (Target.Platform == UnrealTargetPlatform.Android || Target.Platform == UnrealTargetPlatform.IOS))
+        // Android project content (Content/Managed/Android) is staged directly from
+        // disk through UAT DirectoriesToAlwaysStageAsUFS, so publishing C# must not
+        // register an ExternalDependency that invalidates this module's makefile and
+        // disturbs native incremental compilation. iOS retains the legacy stamp.
+        if (!Target.bBuildEditor && Target.ProjectFile != null && Target.Platform == UnrealTargetPlatform.IOS)
         {
-            // A managed publish changes both the staged assembly list and the SDK copy outputs.
             ExternalDependencies.Add(Path.Combine(Target.ProjectFile.Directory.FullName,
                 "Intermediate", "UnrealSharp", "Publish", Target.Platform + ".stamp"));
         }
