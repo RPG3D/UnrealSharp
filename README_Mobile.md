@@ -24,7 +24,9 @@ Build the native Game target to generate its bindings, then publish managed asse
 RunUAT PackageProjectMobile -ScriptDir=<UnrealSharp>/Build/Scripts -Project=<Game.uproject> -TargetPlatform=Android -UEBuildConfig=Development
 ```
 
-Use `-TargetPlatform=IOS` for iOS and add `-TargetArchitecture=IOSSimulator` when preparing simulator assemblies. Run a native build after each managed publish so UBT refreshes the staging receipt and restores the selected SDK's BCL copy outputs. `BuildCookRun -Build -Cook -Pak -Stage` performs that build. A later `-skipbuild` package step can reuse this refreshed native build. Repeat the publish after changing the target runtime or the managed projects. The SDK stages the selected runtime and the managed output from `Content/Managed/<Platform>`.
+Use `-TargetPlatform=IOS` for iOS and add `-TargetArchitecture=IOSSimulator` for simulator assemblies. The publisher copies the BCL for the selected backend and architecture into the same temporary directory as the application, then replaces `Content/Managed/Android` or `Content/Managed/IOS`. The device and simulator share the latter output, so republish when switching.
+
+UE 5.9 UAT reads this plugin's platform Game.ini and scans the matching UFS directory at staging time. After a managed-only change, republish and restage the package using the existing native target and bindings. Rebuild native code for changes to the backend, SDK, target architecture or native interfaces. UBT remains responsible for native linkage, JNI helpers and embedded frameworks.
 
 Mobile publishing selects framework-dependent `android-arm64`, `ios-arm64` or `iossimulator-arm64` assets. Native NuGet files require UE native-library staging and iOS signing. After a UE module supplies those files, use `ExcludeAssets="native"` on the corresponding `PackageReference`. The publish command reports unintegrated native assets before replacing a working managed output.
 

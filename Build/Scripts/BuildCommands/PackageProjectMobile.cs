@@ -44,10 +44,6 @@ public sealed class PackageProjectMobile : PackageProject
             ParseOptionalStringParam("UEBuildConfig") ?? "Development", ignoreCase: true);
         string ContentDirectory = Path.Combine(this.GetProjectRootFolder(), "Content", "Managed");
         string Destination = Path.Combine(ContentDirectory, Platform == UnrealTargetPlatform.Android ? "Android" : "IOS");
-        // Android stages Content/Managed/Android directly through UAT
-        // DirectoriesToAlwaysStageAsUFS, so a publish must never invalidate UBT's
-        // makefile via a stamp file. iOS keeps the legacy stamp path.
-        bool bConfigStage = Platform == UnrealTargetPlatform.Android;
         string PublishDirectory = Path.Combine(this.GetUnrealSharpIntermediateDirectory(), "Publish");
         Directory.CreateDirectory(PublishDirectory);
         using FileStream PublishLock = File.Open(Path.Combine(PublishDirectory, "Mobile.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
@@ -72,17 +68,10 @@ public sealed class PackageProjectMobile : PackageProject
             }
         }
 
-        string Stamp = Path.Combine(PublishDirectory, Platform + ".stamp");
-        if (!bConfigStage && IsCompletePublish(Destination))
-        {
-            File.WriteAllText(Stamp, Guid.NewGuid().ToString());
-        }
-
         Directory.CreateDirectory(Temporary);
         try
         {
             PackagingOptions Options = new(Destination, Type, Configuration, Platform, Architecture, false, ParseParamValues("UserParams"));
-            // The native target chooses the runtime and supplies its own BCL through the SDK receipt.
             PublishMobileManagedCode(Options, Temporary, RuntimeIdentifier);
             if (!File.Exists(Path.Combine(Temporary, "UnrealSharp.Plugins.dll")))
             {
@@ -101,18 +90,10 @@ public sealed class PackageProjectMobile : PackageProject
                     string.Join(", ", NativeAssets.Select(Path.GetFileName)));
             }
 
-            if (bConfigStage)
-            {
-                // UBT no longer owns Content/Managed/Android, so the publish itself must
-                // carry the SDK-owned BCL files into the staged directory. Keep only
-                // runtime assemblies and PDBs; documentation XML is not staged.
-                string DocumentationXml = Path.Combine(Temporary, "UnrealSharp.xml");
-                if (File.Exists(DocumentationXml))
-                {
-                    File.Delete(DocumentationXml);
-                }
-                PopulateAndroidBclTemporary(Temporary, Platform, Architecture);
-            }
+            // Publish the matching BCL in the same directory swap as the game.
+            // Platform Game.ini stages this directory independently of UBT.
+            File.Delete(Path.Combine(Temporary, "UnrealSharp.xml"));
+            CopyMobileBcl(Temporary, Platform, Architecture);
 
             Directory.CreateDirectory(ContentDirectory);
             if (Directory.Exists(Destination))
@@ -132,10 +113,6 @@ public sealed class PackageProjectMobile : PackageProject
                 throw;
             }
 
-            if (!bConfigStage)
-            {
-                File.WriteAllText(Stamp, Guid.NewGuid().ToString());
-            }
             if (Directory.Exists(Backup))
             {
                 Directory.Delete(Backup, recursive: true);
@@ -148,28 +125,27 @@ public sealed class PackageProjectMobile : PackageProject
             CleanBuildArtifacts(Temporary + ".user");
         }
 
-        LoggerUtilities.LogUnrealSharpInfo($"Published managed assemblies to {Destination}. Build the native {Platform} target before staging to refresh its runtime files and receipt.");
+        LoggerUtilities.LogUnrealSharpInfo($"Published managed assemblies to {Destination}.");
     }
 
-    private void PopulateAndroidBclTemporary(string temporary, UnrealTargetPlatform platform, UnrealArch architecture)
+    private void CopyMobileBcl(string temporary, UnrealTargetPlatform platform, UnrealArch architecture)
     {
-        bool bUseMono = true;
-        DirectoryReference projectDirectory = new DirectoryReference(this.GetProjectRootFolder());
-        ConfigHierarchy config = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectDirectory, platform);
-        if (config.GetString("UnrealSharp", "DotNetRuntime", out string runtimeValue))
-        {
-            if (runtimeValue.Equals("Mono", StringComparison.OrdinalIgnoreCase)) bUseMono = true;
-            else if (runtimeValue.Equals("CoreCLR", StringComparison.OrdinalIgnoreCase)) bUseMono = false;
-        }
-
-        string sdkRoot = Path.Combine(this.GetUnrealSharpRootFolder(), "Source", "ThirdParty", "DotNetRuntimeSDK");
-        string backend = bUseMono ? "Mono" : "CoreCLR";
-        string archName = architecture.ToString().ToLowerInvariant();
-        string runtimeDirectory = Path.Combine(sdkRoot, backend, "Android", archName, "runtime");
-        if (!Directory.Exists(runtimeDirectory))
-        {
-            throw new AutomationException("Android managed publish could not find the {0} BCL directory at {1}.", backend, runtimeDirectory);
-        }
+        var project = new DirectoryReference(this.GetProjectRootFolder());
+        ConfigHierarchy config = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, project, platform);
+        bool mono = !config.GetString("UnrealSharp", "DotNetRuntime", out string runtime) ||
+                    !string.Equals(runtime, "CoreCLR", StringComparison.OrdinalIgnoreCase);
+        string backend = mono ? "Mono" : "CoreCLR";
+        // The simulator publishes into Managed/IOS too, but uses a distinct SDK.
+        string sdkPlatform = architecture == UnrealArch.IOSSimulator ? "IOSSimulator" : platform.ToString();
+        string sdk = Path.Combine(this.GetUnrealSharpRootFolder(), "Source", "ThirdParty",
+            "DotNetRuntimeSDK", backend, sdkPlatform);
+        string payload = Path.Combine(sdk, "arm64");
+        if (mono && !Directory.Exists(Path.Combine(payload, "lib")) &&
+            !Directory.Exists(Path.Combine(payload, "runtime")))
+            payload = sdk; // Same legacy flat SDK fallback as DotNetRuntimeSDK.Build.cs.
+        string runtimeDirectory = Path.Combine(payload, "runtime");
+        if (!File.Exists(Path.Combine(runtimeDirectory, "System.Private.CoreLib.dll")))
+            throw new AutomationException("Missing {0} CoreLib for {1} in {2}.", backend, sdkPlatform, runtimeDirectory);
 
         int copied = 0;
         foreach (string source in Directory.EnumerateFiles(runtimeDirectory, "*.dll"))
@@ -177,7 +153,7 @@ public sealed class PackageProjectMobile : PackageProject
             File.Copy(source, Path.Combine(temporary, Path.GetFileName(source)), overwrite: true);
             copied++;
         }
-        if (bUseMono)
+        if (mono)
         {
             foreach (string source in Directory.EnumerateFiles(runtimeDirectory, "*.pdb"))
             {
@@ -185,7 +161,7 @@ public sealed class PackageProjectMobile : PackageProject
                 copied++;
             }
         }
-        LoggerUtilities.LogUnrealSharpInfo($"Staged {copied} {backend} BCL files into the Android managed publish output.");
+        LoggerUtilities.LogUnrealSharpInfo($"Staged {copied} {backend} BCL files into the {sdkPlatform} managed publish output.");
     }
 
     private static HashSet<string> GetNativeAssets(string directory)
