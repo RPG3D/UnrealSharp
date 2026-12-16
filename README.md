@@ -41,7 +41,7 @@ Android and iOS support is implemented in this fork for arm64 with both Mono and
 
 ## Prerequisites
 
-- Unreal Engine 5.6 – 5.8
+- Unreal Engine 5.7 – 5.9
 - .NET 10.0.5 or newer
 - A C++ project (strongly recommended, pure Blueprint projects work, but are harder to provide support for)
 

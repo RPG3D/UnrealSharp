@@ -154,13 +154,13 @@ public static class PropertyTranslatorManager
         InclusionLists.BanProperty("UActorComponent", "bReplicates");
         InclusionLists.BanFunction("UActorComponent", "SetIsReplicated");
 
-#if UE_5_9_OR_LATER
-        // These engine test defaults require optional, nested-struct or soft-path converters that are not implemented.
-        InclusionLists.BanFunction("UJsonSchemaGeneratorFakeClass", "TestOptionalStructDefaultFunc");
-        InclusionLists.BanFunction("UJsonSchemaGeneratorFakeClass", "TestRuntimeMetadataFunc");
-        InclusionLists.BanFunction("UJsonSchemaGeneratorFakeClass", "TestEngineStructFunc");
-        InclusionLists.BanFunction("UJsonSchemaGeneratorFakeClass", "TestEngineCustomizedFunc");
-#endif
+        // Provided by the managed Actor and ActorComponent extensions.
+        InclusionLists.BanFunction("AActor", "AddReplicatedSubObject");
+        InclusionLists.BanFunction("AActor", "RemoveReplicatedSubObject");
+        InclusionLists.BanFunction("AActor", "IsReplicatedSubObjectRegistered");
+        InclusionLists.BanFunction("UActorComponent", "AddReplicatedSubObject");
+        InclusionLists.BanFunction("UActorComponent", "RemoveReplicatedSubObject");
+        InclusionLists.BanFunction("UActorComponent", "IsReplicatedSubObjectRegistered");
 
         // Doesn't have any fields
         InclusionLists.BanArithmetic("FSubsystemCollectionBaseRef");

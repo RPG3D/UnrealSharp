@@ -48,23 +48,16 @@ public static class ClassUtilities
         return null;
     }
 
-    public static UhtClass? FindInterfaceCompanion(this UhtClass classObj)
+    public static UhtClass GetInterfaceAlternateClass(this UhtClass thisInterface)
     {
 #if UE_5_9_OR_LATER
-        return classObj.ClassType switch
-        {
-            UhtClassType.Interface => classObj.NativeInterfaceClass,
-            UhtClassType.NativeInterface => classObj.InterfaceClass,
-            _ => null,
-        };
+        return thisInterface.ClassType == UhtClassType.NativeInterface
+            ? thisInterface.InterfaceClass
+            : thisInterface.NativeInterfaceClass;
 #else
-        return classObj.AlternateObject as UhtClass;
+        return (UhtClass)thisInterface.AlternateObject!;
 #endif
     }
-
-    public static UhtClass GetInterfaceAlternateClass(this UhtClass thisInterface)
-        => thisInterface.FindInterfaceCompanion()
-           ?? throw new InvalidOperationException($"{thisInterface.SourceName} has no companion interface.");
 
     public static bool HasAnyFlags(this UhtClass classObj, EClassFlags flags)
     {
