@@ -170,6 +170,17 @@ void FCSDotNetRuntimeHost::ShutdownManagedRuntime()
 
 bool FCSDotNetRuntimeHost::InitializeMono(const FString& WorkingDirectory, FCSInitializationResult& Result)
 {
+#if WITH_EDITOR
+	// Mono invalidates interpreted methods on metadata updates, not already JIT-compiled
+	// callers. Keep the normal editor on JIT and full reload unless explicitly requested.
+	const bool bUseInterpreter = FParse::Param(FCommandLine::Get(), TEXT("DotNetInterp"));
+	FPlatformMisc::SetEnvironmentVar(TEXT("DOTNET_MODIFIABLE_ASSEMBLIES"), bUseInterpreter ? TEXT("debug") : TEXT(""));
+	if (bUseInterpreter)
+	{
+		UE_LOGFMT(LogUnrealSharp, Display, "Mono editor interpreter enabled (-DotNetInterp).");
+		mono_jit_set_aot_mode(MONO_AOT_MODE_INTERP_ONLY);
+	}
+#endif
 	const FString EntryAssemblyPath = UnrealSharp::Paths::GetUnrealSharpPluginsPath();
 #if PLATFORM_ANDROID || PLATFORM_IOS
 	// The preload callback can run on managed threads for the lifetime of the runtime.

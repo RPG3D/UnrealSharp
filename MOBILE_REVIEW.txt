@@ -5,10 +5,10 @@ UnrealSharp 移动端实现与验证记录
 长期移植思路见 MOBILE_PORTING_GUIDE.md，发布操作见 README_Mobile.md。
 本记录随代码维护，不继续累加临时提交号、重试过程或设备操作流水。
 
-上游基线为 main 947b6ae5（2026年11月28日检查时 upstream/main 为 2efa04da，尚未合并），mobile20261021作为问题与方案参考。
+上游已合入 main 2c1d078d。后续以 git merge-base HEAD upstream/main 确认实际比较基线。
 目标为Android/iOS arm64，Mono与CoreCLR。托管项目目标为net10.0。
 本次使用现有本地SDK载荷：Mono .NET 10、CoreCLR .NET 11；运行时源码核验依据其载荷记录。
-DotNetRuntimeSDK固定在0fcd948f：86976ca8统一Mono设备/Simulator的managed目录为IOS，0fcd948f增加Android cryptography JNI初始化（运行时匹配的helper JAR、shrink保留JNI类、托管启动前经JVM装载crypto PAL）。
+DotNetRuntimeSDK 当前指向 00a8e50。以 git submodule status 核对 SDK 版本，历史设备结果不代表当前二进制已在相同设备复测。
 
 当前代码归属及补丁理由
 
@@ -19,6 +19,8 @@ Source/UnrealSharpCore/Public/DotNet/CSDotNetRuntimeHost.h
   移动端不依赖桌面hostfxr。各后端自行实现InitializeManagedRuntime和ShutdownManagedRuntime。
 Source/UnrealSharpCore/Private/DotNet/CSDotNetRuntimeHost_Mono.cpp
   Mono embedding、UFS程序集preload、iOS解释执行和CoreLib AOT注册、启动与cleanup。
+  Mono 编辑器默认 JIT，保留完整重载。-DotNetInterp 选择解释执行并启用元数据更新。
+  已编译的 JIT 调用点可能在 ApplyUpdate 返回成功后仍执行旧代码。验收须调用实际方法并检查返回值。
   preload保留字节复制与image引用释放约定。dl fallback直接透传Mono已转换的原生RTLD flags。
 Source/UnrealSharpCore/Private/DotNet/CSDotNetRuntimeHost_MobileCoreClr.cpp
   原始CoreCLR宿主、TPA、CoreLib probe、移动平台配置、启动与shutdown。
@@ -41,6 +43,8 @@ Managed/UnrealSharp/UnrealSharp.Plugins/PluginLoadContext_Mobile.cs
 Build/Scripts/BuildCommands/BuildSolution.cs
 Build/Scripts/BuildCommands/BuildSolution_Mobile.cs
 Build/Scripts/BuildCommands/BuildEmitLoadOrder.cs
+Build/Scripts/BuildCommands/UserAssemblyPublish.cs
+  已有 Glue 清单的用户程序集发布使用临时目录，保护 Glue 文件并最后更新用户清单。
   原构建入口把共享插件根交给_Mobile中的Mutex逻辑。
   同一插件的restore/build/publish需协调共享输出，处理符号链接别名、弃锁和异常释放。
   无Project的原CLI路径保留。独立checkout共享用户项目的情况另由artifacts目录隔离。
@@ -49,7 +53,7 @@ Build/Scripts/BuildCommands/PackageProject_Mobile.cs
 Build/Scripts/BuildCommands/PackageProjectMobile.cs
   PackageProject.cs保留桌面编排，并提供复用的bindings、glue、user及load-order步骤；Android/iOS入口改为要求使用PackageProjectMobile。
   PackageProject_Mobile.cs负责framework-dependent RID发布、分析器输出与用户构建图隔离、发布引用参数。
-  PackageProjectMobile.cs负责目标约束、内容目录、发布锁、备份恢复、native资产检查和发布戳。
+  PackageProjectMobile.cs负责目标约束、内容目录、发布锁、备份恢复、native资产检查和 SDK BCL 合并。
   发布成功才替换旧输出；恢复按Plugins.dll和完成标记判断，避免把BCL-only目录误认为完整发布。
 Build/Scripts/Utilities/DotNetSdkUtilities.cs
   增加Android、IOS与IOSSimulator的RID映射，保留原桌面映射。
@@ -58,7 +62,10 @@ UnrealSharp.Mobile.targets
   Shared.props参数化分析器目录；Mobile.targets只更新框架和已知glue的发布引用。
   普通私人HintPath保持其显式解析，避免全局搜索路径改变已有引用的含义。
 Source/UnrealSharpCore/UnrealSharpCore.Build.cs
-  引入DotNetRuntimeSDK，并跟踪平台发布戳，使托管发布后native收据和SDK复制动作重新求值。
+  引入 DotNetRuntimeSDK 负责原生链接与平台集成。
+Config/Android/AndroidGame.ini
+Config/IOS/IOSGame.ini
+  UAT Stage 时按平台收集 Content/Managed/<Platform> 的 UFS 文件。托管 DLL 变化无需使 UBT 构建缓存失效。
 Source/UnrealSharpUtilities/Private/CSPathsUtilities.cpp
   移动程序集与manifest使用Content/Managed/<Platform>的UFS路径；桌面路径保留。
 UnrealSharp.uplugin
@@ -104,26 +111,13 @@ Managed/UnrealSharp/UnrealSharp/Extensions/CoreUObject/InstancedStruct.cs
   iPad旧包首次SpawnActor曾因Mono解释器8字节分配与FTransform的16字节要求不匹配而触发断言。
   16字节要求的缓冲申请长度增加15字节，运行时另行取整；这是随方法返回释放的栈空间，不产生托管堆分配。
 
-6. 当前上游与UE兼容修订
-Managed/UnrealSharp/UnrealSharp/Extensions/Engine/Actor.cs
-Managed/UnrealSharp/UnrealSharp/Extensions/Engine/ActorComponent.cs
-  UE5.9已生成相应replicated-subobject包装，条件排除重复手写方法，保留旧引擎分支。
-Managed/UnrealSharp/UnrealSharp/Extensions/Engine/World.cs
-  用常量适配UE5.9的ENetMode命名，保留IsServer/IsClient/IsStandalone的比较语义。
-Source/UnrealSharpManagedGlue/Utilities/ClassUtilities.cs
-Source/UnrealSharpManagedGlue/Exporters/InterfaceExporter.cs
-Source/UnrealSharpManagedGlue/Utilities/NameMapper.cs
-  接口配对采用UE5.9新的UHT接口属性，旧引擎仍走原AlternateObject路径。
-Source/UnrealSharpManagedGlue/PropertyTranslators/PropertyTranslatorManager.cs
-  只排除4个当前默认值转换不支持的引擎测试函数，未排除整个测试类。
+6. UE 5.9 兼容性
 UnrealSharp.Automation.props
-  把UE_5_9_OR_LATER传入工具编译，保持相关条件分支一致。
+  把 UE_5_9_OR_LATER 传入工具编译，确保 UHT 接口配对选择正确的引擎 API。
 Build/Scripts/BuildCommands/BuildUserGlue.cs
-  修正stamp与自身比较的问题，并在复用stamp前确认solution存在，避免项目集变化后漏构建。
-Source/UnrealSharpCore/Private/Binds/Bind_UCoreUObject.cpp
-  仅修正UE_LOGFMT诊断占位符，查找和Fatal行为保留。
-Managed/UnrealSharp/UnrealSharp.GlueGenerator/UnrealSharp.GlueGenerator/StringBuilderExtensions.cs
-  另以global::限定typeof注册类型，避免用户类与命名空间同名时解析错误。
+  项目可通过 [UnrealSharp.Build] bAutoAddGlueReferences=False 保留显式 Glue 引用。
+  接口解析、工程缓存判断、ENetMode 和 replicated-subobject 方法均沿用上游。
+  Actor 与 ActorComponent 上的三个子对象方法由手写扩展提供，生成器会跳过重复定义。
 
 7. 标准加载、热重载与Cook修订（2026年11月24/25日）
 Managed/UnrealSharp/UnrealSharp.Plugins/PluginLoader.cs
@@ -162,7 +156,7 @@ Android CoreCLR另验证开始新游戏、视频播放及跳过后的引擎场�
 两版生成器的49份包装文件逐字一致，其中47份来自生产Interop输入、2份来自测试输入。
 已有解释器分配复现显示旧分配48/64次未满足16字节对齐；两套实际生成器输出在256次对齐检查中全部通过。
 构建锁夹具覆盖并发、符号链接、弃锁、失败释放与无Project命令行路径。
-发布夹具覆盖失败保留旧输出、BCL-only恢复、native资产拒绝、RID、发布戳与引用路径。
+发布夹具覆盖失败保留旧输出、BCL-only恢复、native资产拒绝、RID、引用路径。
 加载夹具覆盖物理目录、外部依赖、Default共享和实体collectible程序集；它们不等于移动UFS collectible完整验证。
 
 初轮在本机CoreCLR Mac Editor下通过UHT及完整Editor构建。

@@ -12,6 +12,12 @@ Current mobile testing is mainly on UE 5.9 with the Pal3.Unreal project.
 
 Packaged Android and iOS targets default to Mono. Set `DotNetRuntime=CoreCLR` in the `[UnrealSharp]` section of `Config/Android/AndroidEngine.ini` or `Config/IOS/IOSEngine.ini` to select CoreCLR for a platform. The editor target defaults to CoreCLR; set `DotNetRuntimeEditor` in the same section to override it (for example, `Mono` for debugging).
 
+### Mono editor hot reload
+
+The Mono editor defaults to JIT and full assembly reloads. Launch the editor with `-DotNetInterp` to use Mono's interpreter and enable in-place method updates. This switch is editor-only and currently applies to Mono. Use a JIT session for performance measurements. Packaged runtimes keep their platform settings.
+
+The first change may require a full reload to establish a baseline. For a subsequent method-body change, verify the returned value through a running caller. A successful `MetadataUpdater.ApplyUpdate` alone can leave JIT-compiled callers executing the previous method body.
+
 ## Prerequisites
 
 Populate `Source/ThirdParty/DotNetRuntimeSDK` at the pinned submodule revision and provide the matching arm64 payload for your target and runtime. Existing local payloads can be reused. The SDK supplies the .NET 10 Mono or .NET 11 CoreCLR runtime and BCL. The managed projects target `net10.0` for both.
@@ -32,7 +38,7 @@ Mobile publishing selects framework-dependent `android-arm64`, `ios-arm64` or `i
 
 ## Validation status
 
-The port was rebuilt from upstream `main` at `947b6ae5`, with `mobile20261021` used as a reference. The device results below are the 2026-11-19 validation snapshot. DotNetRuntimeSDK is pinned at `0fcd948f`: `86976ca8` unified Mono simulator managed content under `IOS`, and `0fcd948f` added Android cryptography JNI initialization (helper JAR and JVM load before managed startup). Runtime payloads come from the existing local SDK cache.
+This branch incorporates upstream `main` through `2c1d078d` and pins DotNetRuntimeSDK at `00a8e50`. The device matrix below records the original 2026-11-19 validation with SDK `0fcd948f`.
 
 The 2026-11-19 validation used a separate SharpDemo project copy (the Pal3.Unreal game project) and the local UE 5.9 engine and completed the following checks.
 
