@@ -37,10 +37,21 @@ public class BuildEmitLoadOrder : BuildCommand
         };
 
         string? SharedBuildRoot = string.IsNullOrEmpty(ParseOptionalStringParam("Project")) ? null : this.GetUnrealSharpRootFolder();
+        // UE layout: only the live source project can resolve dependencies from the plugin.
+        // Decide before staging. An archive or standalone publish needs its own runtime.
+        bool usePluginRuntime = SharedBuildRoot != null
+            && Path.GetRelativePath(PathUtilities.BuildOutputPath(this.GetProjectRootFolder()), OutputPath) == "."
+            && !File.Exists(Path.Combine(OutputPath, BuildUtilities.UnrealSharpBuildFlagFileName))
+            && !this.IsInstalledUnrealSharpBuild();
         UserAssemblyPublish.Run(SolutionPath, LoadOrderName, OutputPath, path =>
         {
+            List<string> arguments = BuildSolutionArguments(path);
+            if (usePluginRuntime)
+            {
+                arguments.Add("-p:UnrealSharpUsePluginRuntime=true");
+            }
             BuildCommands.BuildSolution.RunBuild(SolutionPath, TargetConfiguration, publish: true,
-                BuildSolutionArguments(path), SharedBuildRoot);
+                arguments, SharedBuildRoot);
             EmitLoadOrder(Projects, LoadOrderName, path, Options);
         });
         if (LoadOrderName == LoadOrderUtilities.UserLoadOrderName)

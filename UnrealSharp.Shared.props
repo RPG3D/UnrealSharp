@@ -49,4 +49,8 @@
 
   <Import Project="$(UnrealSharpPluginDir)UnrealSharp.Mobile.targets"
           Condition="Exists('$(UnrealSharpPluginDir)UnrealSharp.Mobile.targets')" />
+  <!-- UE layout: glue and external modules also import Shared.props. They do not
+       inherit the game's Script props and must keep their own restore directories. -->
+  <Import Project="$(UnrealSharpPluginDir)UnrealSharp.Module.targets"
+          Condition="'$(_UnrealSharpBuildingRuntime)' != 'true' and '$(_UnrealSharpModuleTargetsImported)' != 'true'" />
 </Project>

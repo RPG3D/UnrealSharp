@@ -50,15 +50,7 @@ public:
 	UNREALSHARPCORE_API UCSManagedAssembly* FindOwningAssembly(UField* Field);
 
 	UNREALSHARPCORE_API UCSManagedAssembly* FindAssembly(FName AssemblyName) const { return Assemblies.FindRef(AssemblyName); }
-	UNREALSHARPCORE_API UCSManagedAssembly* FindOrLoadAssembly(FName AssemblyName, bool bIsCollectible = false)
-	{
-		if (UCSManagedAssembly* Assembly = FindAssembly(AssemblyName))
-		{
-			return Assembly;
-		}
-		
-		return LoadUserAssemblyByName(AssemblyName, bIsCollectible);
-	}
+	UNREALSHARPCORE_API UCSManagedAssembly* FindOrLoadAssembly(FName AssemblyName, bool bIsCollectible = false);
 	
 	UNREALSHARPCORE_API void GetLoadedAssemblies(TArray<UCSManagedAssembly*>& OutAssemblies) const
 	{

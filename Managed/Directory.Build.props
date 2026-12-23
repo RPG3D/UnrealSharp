@@ -1,5 +1,10 @@
 <Project>
+  <!-- UE layout: the runtime owns the plugin output, even on single-project builds.
+       UAT sets UseDefaultOutputPath for isolated packaging and analyzer builds. -->
   <PropertyGroup>
-    <OutputPath Condition="'$(UseDefaultOutputPath)' != 'true'">$(SolutionDir)..\..\Binaries\Managed\</OutputPath>
+    <_UnrealSharpBuildingRuntime>true</_UnrealSharpBuildingRuntime>
+    <_UnrealSharpProjectRoot>$(MSBuildThisFileDirectory)..</_UnrealSharpProjectRoot>
+    <OutputPath Condition="'$(UseDefaultOutputPath)' != 'true' and '$(ArtifactsPath)' == '' and '$(UseArtifactsOutput)' != 'true'">$([MSBuild]::NormalizeDirectory('$(_UnrealSharpProjectRoot)', 'Binaries', 'Managed'))</OutputPath>
   </PropertyGroup>
+  <Import Project="../UnrealSharp.Managed.props" />
 </Project>

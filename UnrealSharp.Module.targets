@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup>
+    <_UnrealSharpModuleTargetsImported>true</_UnrealSharpModuleTargetsImported>
+  </PropertyGroup>
+
+  <!-- UE layout: UAT deploys module dependencies together. Skip the SDK's second
+       copy into each intermediate bin, but leave ordinary helper libraries alone. -->
+  <Target Name="UseUnrealSharpHostReferences" BeforeTargets="ResolveAssemblyReferences"
+          Condition="'$(OutputType)' == 'Library' and '$(IsTestProject)' != 'true'">
+    <ItemGroup>
+      <Reference Condition="'%(Reference.HintPath)' != '' and
+                            ('%(Reference.Identity)' == 'UnrealSharp'
+                            or '%(Reference.Identity)' == 'UnrealSharp.Core'
+                            or '%(Reference.Identity)' == 'UnrealSharp.Binds'
+                            or '%(Reference.Identity)' == 'UnrealSharp.Log'
+                            or '%(Reference.Identity)' == 'UnrealSharp.Plugins')">
+        <UnrealSharpHost>true</UnrealSharpHost>
+        <!-- Only BuildEmitLoadOrder knows the final destination before staging. -->
+        <Private Condition="'$(UnrealSharpUsePluginRuntime)' == 'true' and '%(Reference.Private)' == ''">false</Private>
+      </Reference>
+    </ItemGroup>
+    <PropertyGroup Condition="'@(Reference->WithMetadataValue('UnrealSharpHost', 'true'))' != ''">
+      <UseCommonOutputDirectory>true</UseCommonOutputDirectory>
+    </PropertyGroup>
+  </Target>
+</Project>

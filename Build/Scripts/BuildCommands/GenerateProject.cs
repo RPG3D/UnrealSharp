@@ -60,6 +60,11 @@ public class GenerateProject : BuildCommand
 
         if (RunUSharpProjectSetup)
         {
+            // UE layout: setup can build the first module before a solution exists.
+            if (!ShouldGenerateSolution)
+            {
+                TemplateUtilities.EnsureScriptProps(this);
+            }
             AddLaunchSettings(ProjectFolder);
             BuildProject(ProjectPath, ProjectFolder);
         }

@@ -1,0 +1,20 @@
+<Project>
+  <!-- UE layout: import only from Directory.Build.props, before NuGet picks its
+       extensions path. Preserve SDK staging overrides and exclude pre-migration files. -->
+  <PropertyGroup>
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(ArtifactsPath)' == '' and '$(UseArtifactsOutput)' != 'true'">
+    <!-- Keep nested projects with identical file names out of each other's restore/clean state. -->
+    <_UnrealSharpModulePath>$(MSBuildProjectName)</_UnrealSharpModulePath>
+    <_UnrealSharpSourceRoot>$([System.IO.Path]::GetDirectoryName('$(DirectoryBuildPropsPath)'))</_UnrealSharpSourceRoot>
+    <_UnrealSharpSubdir Condition="'$(_UnrealSharpBuildingRuntime)' != 'true'">$([MSBuild]::MakeRelative('$(_UnrealSharpSourceRoot)', '$(MSBuildProjectDirectory)'))</_UnrealSharpSubdir>
+    <_UnrealSharpModulePath Condition="'$(_UnrealSharpSubdir)' != '' and '$(_UnrealSharpSubdir)' != '$(MSBuildProjectName)'">$(_UnrealSharpSubdir)/$(MSBuildProjectName)</_UnrealSharpModulePath>
+    <_UnrealSharpTemp>$([MSBuild]::NormalizeDirectory('$(_UnrealSharpProjectRoot)', 'Intermediate', 'UnrealSharp', 'Managed', '$(_UnrealSharpModulePath)'))</_UnrealSharpTemp>
+    <BaseIntermediateOutputPath Condition="'$(BaseIntermediateOutputPath)' == ''">$(_UnrealSharpTemp)obj\</BaseIntermediateOutputPath>
+    <BaseOutputPath Condition="'$(BaseOutputPath)' == ''">$(_UnrealSharpTemp)bin\</BaseOutputPath>
+  </PropertyGroup>
+
+  <!-- A module may reference the runtime directly without importing Shared.props. -->
+  <Import Project="UnrealSharp.Module.targets" Condition="'$(_UnrealSharpBuildingRuntime)' != 'true'" />
+</Project>

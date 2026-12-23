@@ -219,6 +219,25 @@ UCSManagedAssembly* UCSManager::LoadAssemblyByPath(const FString& AssemblyPath, 
 	return Assembly;
 }
 
+UCSManagedAssembly* UCSManager::FindOrLoadAssembly(FName AssemblyName, bool bIsCollectible)
+{
+	if (UCSManagedAssembly* Assembly = FindAssembly(AssemblyName))
+	{
+		return Assembly;
+	}
+
+	// UE layout: reflected base types can belong to the non-collectible host.
+	// Match UnrealSharp.Module.targets even if a stale project copy survived an upgrade.
+	// GetPluginAssembliesPath already handles the merged installed/mobile layout.
+	static const TSet<FName> HostAssemblies = {
+		TEXT("UnrealSharp"), TEXT("UnrealSharp.Core"), TEXT("UnrealSharp.Binds"),
+		TEXT("UnrealSharp.Log"), TEXT("UnrealSharp.Plugins")
+	};
+	return HostAssemblies.Contains(AssemblyName)
+		? LoadPluginAssemblyByName(AssemblyName, false)
+		: LoadUserAssemblyByName(AssemblyName, bIsCollectible);
+}
+
 UCSManagedAssembly* UCSManager::LoadUserAssemblyByName(const FName AssemblyName, bool bIsCollectible)
 {
 	const FString AssemblyPath = FPaths::Combine(UnrealSharp::Paths::GetUserAssemblyDirectory(), AssemblyName.ToString() + TEXT(".dll"));

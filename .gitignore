@@ -47,6 +47,8 @@ SourceArt/**/*.tga
 # Binary Files
 Binaries/*
 Plugins/*/Binaries/*
+# UE layout: older single-project builds wrote managed outputs here.
+/Managed/Binaries/
 
 # Whitelist PakBlacklist-<BuildConfiguration>.txt files
 Build/*/Intermediate/*
@@ -80,6 +82,7 @@ obj/
 !Directory.Packages.props
 !Directory.Build.props
 !UnrealSharp.Shared.props
+!UnrealSharp.Managed.props
 !UnrealSharp.Build.props
 !UnrealSharp.AOT.props
 !UnrealSharp.Automation.props
