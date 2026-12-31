@@ -18,9 +18,19 @@ bool UnrealSharp::Build::InvokeUnrealSharpAutomation(const FString& BuildAction,
 	FString Arguments;
 	BuildArguments(BuildAction, ActionArgs, Arguments);
 
+	// UAT exports both paths in CommandEnvironment before launching commandlets.
+	// A standalone Cook has no inherited UAT context and uses the normal launcher.
+	const bool bHostedCook = IsRunningCookCommandlet()
+		&& !FPlatformMisc::GetEnvironmentVariable(TEXT("uebp_EngineSavedFolder")).IsEmpty()
+		&& !FPlatformMisc::GetEnvironmentVariable(TEXT("uebp_LogFolder")).IsEmpty();
+	if (bHostedCook)
+	{
+		Arguments += TEXT(" -NoCompileUAT");
+	}
+
 	int32 ReturnCode = 0;
 	FString Output;
-	return Process::InvokeCommand(FSerializedUATProcess::GetUATPath(), Arguments, ReturnCode, Output, nullptr, OnError);
+	return Process::InvokeCommand(FSerializedUATProcess::GetUATPath(), Arguments, ReturnCode, Output, nullptr, OnError, bHostedCook);
 }
 
 void UnrealSharp::Build::InvokeUnrealSharpAutomation_Async(const FString& BuildAction, const FText& BuildActionDisplayName, const TMap<FString, FString>* ActionArgs, const IUATHelperModule::UatTaskResultCallack& ResultCallback)

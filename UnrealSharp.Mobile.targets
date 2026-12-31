@@ -1,4 +1,20 @@
 <Project>
+  <!-- UnrealSharp Mobile: live editor assemblies share the runtime loaded
+       from the plugin. Preserve explicit copy policy and standalone publishes. -->
+  <Target Name="UseUnrealSharpEditorRuntime" BeforeTargets="ResolveAssemblyReferences"
+          Condition="'$(UnrealSharpUsePluginRuntime)' == 'true' and '$(UnrealSharpPublishedReferenceDirectory)' == ''">
+    <ItemGroup>
+      <Reference Condition="'%(Reference.Private)' == '' and '%(Reference.HintPath)' != '' and
+                            ('%(Reference.Identity)' == 'UnrealSharp'
+                            Or '%(Reference.Identity)' == 'UnrealSharp.Binds'
+                            Or '%(Reference.Identity)' == 'UnrealSharp.Core'
+                            Or '%(Reference.Identity)' == 'UnrealSharp.Log'
+                            Or '%(Reference.Identity)' == 'UnrealSharp.Plugins')">
+        <Private>false</Private>
+      </Reference>
+    </ItemGroup>
+  </Target>
+
   <!-- SDK-hosted publishes resolve user references against this publish's output. -->
   <Target Name="UseUnrealSharpPublishedReferences" BeforeTargets="ResolveAssemblyReferences"
           Condition="'$(UnrealSharpPublishedReferenceDirectory)' != ''">

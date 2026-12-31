@@ -36,11 +36,23 @@ public class BuildEmitLoadOrder : BuildCommand
             Priority = ParseParamInt("Priority")
         };
 
-        List<string> BuildArguments = BuildSolutionArguments(OutputPath);
+        // UnrealSharp Mobile: only a source editor has a separate plugin runtime.
+        // Check the requested destination before redirecting user output to staging.
+        bool usePluginRuntime = !string.IsNullOrEmpty(ParseOptionalStringParam("Project"))
+            && Path.GetRelativePath(PathUtilities.BuildOutputPath(this.GetProjectRootFolder()), OutputPath) == "."
+            && !File.Exists(Path.Combine(OutputPath, BuildUtilities.UnrealSharpBuildFlagFileName))
+            && !this.IsInstalledUnrealSharpBuild();
 
-        BuildCommands.BuildSolution.RunBuild(SolutionPath, TargetConfiguration, publish: true, BuildArguments);
-        
-        EmitLoadOrder(Projects, LoadOrderName, OutputPath, Options);
+        UserAssemblyPublish.Run(SolutionPath, LoadOrderName, OutputPath, destination =>
+        {
+            List<string> arguments = BuildSolutionArguments(destination);
+            if (usePluginRuntime)
+            {
+                arguments.Add("-p:UnrealSharpUsePluginRuntime=true");
+            }
+            BuildCommands.BuildSolution.RunBuild(SolutionPath, TargetConfiguration, publish: true, arguments);
+            EmitLoadOrder(Projects, LoadOrderName, destination, Options);
+        });
         if (LoadOrderName == LoadOrderUtilities.UserLoadOrderName)
         {
             AddLaunchSettings(this, Projects);

@@ -36,6 +36,22 @@ Actor 默认类型和变换、软引用相等性、编辑器焦点热重载。�
   共享 props 并保留实际用到的 Glue 引用。插件内没有项目名称或业务目录规则。
   上游能在完整工程图中隔离目标引用与宿主分析器后可移除此适配。
 
+编辑器构建和 Cook
+
+- CSBuildUtilties.cpp 只在 Cook 命令行工具继承了外层 UAT 的保存目录与日志目录时追加
+  -NoCompileUAT。CSProcessUtilities.cpp 仅在创建子进程时设置 uebp_UATMutexNoWait
+  和 uebp_UATChildInstance，返回后恢复原值。互斥锁保护本插件同时发起的进程，
+  其他模块在这一窗口创建的子进程仍可能继承这些进程级环境变量。
+- BuildEmitLoadOrder 和 UnrealSharp.Mobile.targets 只在源码编辑器的项目输出目录
+  复用插件宿主。CSManager 从插件路径按非可卸载程序集解析五个宿主名称，避免因旧的
+  项目副本误入用户上下文。安装版本、移动打包和显式 Private 设置保留各自策略。
+- 当输出目录已有 GlueCode 清单时，UserAssemblyPublish 先单独发布用户项目，再复制到
+  目标目录。跳过已有绑定及其清单，拒绝同名用户程序集，最后安装 UserCode 清单。
+- CSFunction.cpp 在编辑器编译蓝图时跳过临时 Skeleton 类，避免在生成类原生函数
+  就绪前触发 Mono 类型初始化。实际调用前再次检查延迟解析后是否已有有效句柄。
+- 离线检查用 python -B Build/Tests/test_editor_publish.py。端到端验证需用正常的
+  BuildCookRun -Cook 流程，让编辑器在外层 UAT 中执行托管构建并加载用户模块。
+
 原生互操作
 
 - NativeCallbacksWrapperGenerator.Interop.cs 对字符串生成 UTF-8 缓冲，对可直接传递的

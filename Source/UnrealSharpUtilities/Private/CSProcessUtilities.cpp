@@ -4,8 +4,10 @@
 #include "CSPathsUtilities.h"
 #include "UnrealSharpUtilities.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/ScopeLock.h"
 
-bool UnrealSharp::Process::InvokeCommand(const FString& ProgramPath, const FString& Arguments, int32& OutReturnCode, FString& Output, const FString* InWorkingDirectory, const FCSCommandError& OnError)
+bool UnrealSharp::Process::InvokeCommand(const FString& ProgramPath, const FString& Arguments, int32& OutReturnCode, FString& Output, const FString* InWorkingDirectory, const FCSCommandError& OnError, bool bUATChild)
 {
 	const double StartTime = FPlatformTime::Seconds();
 	const FString ProgramName = FPaths::GetBaseFilename(ProgramPath);
@@ -27,16 +29,33 @@ bool UnrealSharp::Process::InvokeCommand(const FString& ProgramPath, const FStri
 		return false;
 	}
 
-	FProcHandle ProcHandle = FPlatformProcess::CreateProc(*ProgramPath, 
-		*Arguments, 
-		false, 
-		true, 
-		true, 
-		nullptr, 
-		0, 
-		*WorkingDirectory, 
-		WritePipe, 
-		nullptr);
+	FProcHandle ProcHandle;
+	{
+		// UnrealSharp Mobile: the parent UAT owns the startup mutex during Cook.
+		// Serialize plugin launches and restore the flags before waiting or reporting errors.
+		static FCriticalSection LaunchLock;
+		FScopeLock Guard(&LaunchLock);
+		const TCHAR* Mutex = TEXT("uebp_UATMutexNoWait");
+		const TCHAR* Child = TEXT("uebp_UATChildInstance");
+		FString PreviousMutex, PreviousChild;
+		if (bUATChild)
+		{
+			PreviousMutex = FPlatformMisc::GetEnvironmentVariable(Mutex);
+			PreviousChild = FPlatformMisc::GetEnvironmentVariable(Child);
+			FPlatformMisc::SetEnvironmentVar(Mutex, TEXT("1"));
+			FPlatformMisc::SetEnvironmentVar(Child, TEXT("1"));
+		}
+		ON_SCOPE_EXIT
+		{
+			if (bUATChild)
+			{
+				FPlatformMisc::SetEnvironmentVar(Mutex, *PreviousMutex);
+				FPlatformMisc::SetEnvironmentVar(Child, *PreviousChild);
+			}
+		};
+		ProcHandle = FPlatformProcess::CreateProc(*ProgramPath, *Arguments,
+			false, true, true, nullptr, 0, *WorkingDirectory, WritePipe, nullptr);
+	}
 
 	if (!ProcHandle.IsValid())
 	{

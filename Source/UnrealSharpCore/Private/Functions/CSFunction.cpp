@@ -4,6 +4,9 @@
 #include "CSManager.h"
 #include "CSUnrealSharpSettings.h"
 #include "Types/CSClass.h"
+#if WITH_EDITOR
+#include "Types/CSSkeletonClass.h"
+#endif
 #include "Engine/World.h"
 
 #include "Blueprint/BlueprintExceptionInfo.h"
@@ -27,6 +30,14 @@ bool UCSFunctionBase::UpdateMethodHandle()
 	}
 	
 	UCSClass* ManagedClass = static_cast<UCSClass*>(GetOwnerClass());
+#if WITH_EDITOR
+	// UnrealSharp Mobile: resolving a temporary Blueprint skeleton can run
+	// the Mono type initializer before the generated class has native functions.
+	if (Cast<UCSSkeletonClass>(ManagedClass))
+	{
+		return true;
+	}
+#endif
 	UCSManagedAssembly* Assembly = ManagedClass->GetOwningAssembly();
 	
 	TSharedPtr<FCSManagedTypeDefinition> ClassInfo = ManagedClass->GetManagedTypeDefinition();
@@ -69,7 +80,8 @@ void UCSFunctionBase::InvokeManagedMethod(UObject* ObjectToInvokeOn, FFrame& Sta
 
 #if WITH_EDITOR
 	// After a full reload, method pointers are stale, so we just lazy update them here.
-	if (!ManagedFunction->HasValidMethodHandle() && !ManagedFunction->UpdateMethodHandle())
+	if (!ManagedFunction->HasValidMethodHandle() &&
+		(!ManagedFunction->UpdateMethodHandle() || !ManagedFunction->HasValidMethodHandle()))
 	{
 		return;
 	}
