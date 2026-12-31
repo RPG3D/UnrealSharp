@@ -172,15 +172,9 @@ public unsafe class MapBase<TKey, TValue> : IEnumerable<KeyValuePair<TKey, TValu
         // UnrealSharp Mobile: lookup keys must match the native map key layout.
         int alignment = _keyProperty.Alignment;
         byte* keyBuffer = stackalloc byte[_keyProperty.Size + alignment - 1];
-        IntPtr keyPtr = Bind_FProperty.AlignBuffer(keyBuffer, alignment);
-        
-        _keyProperty.InitializeValue(keyPtr);
-        _keyToNative(keyPtr, 0, value);
-        
-        int index = Bind_FScriptMapHelper.CallFindMapPairIndexFromHash(_nativeProperty.Property, _helper.MapAddress, keyPtr);
-        
-        _keyProperty.DestroyValue(keyPtr);
-        return index;
+        using var key = new ScopedPropertyValue(_keyProperty, keyBuffer, alignment);
+        _keyToNative(key.Address, 0, value);
+        return Bind_FScriptMapHelper.CallFindMapPairIndexFromHash(_nativeProperty.Property, _helper.MapAddress, key.Address);
     }
     
     public Enumerator GetEnumerator()

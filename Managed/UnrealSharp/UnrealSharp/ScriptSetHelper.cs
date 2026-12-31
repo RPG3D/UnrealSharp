@@ -194,54 +194,27 @@ internal unsafe struct FScriptSetHelper
         // UnrealSharp Mobile: align all three scratch buffers before initialization and destroy them even on exceptions.
         int alignment = _elementProp.Alignment;
         byte* temp = stackalloc byte[_elementProp.Size + alignment - 1];
-        IntPtr tempPtr = Bind_FProperty.AlignBuffer(temp, alignment);
-        
-        _elementProp.InitializeValue(tempPtr);
-        try
-        {
-            toNative(tempPtr, 0, item);
-            return FindElementIndexFromHash(tempPtr);
-        }
-        finally
-        {
-            _elementProp.DestroyValue(tempPtr);
-        }
+        using var element = new ScopedPropertyValue(_elementProp, temp, alignment);
+        toNative(element.Address, 0, item);
+        return FindElementIndexFromHash(element.Address);
     }
 
     internal void AddElement<T>(T item, MarshallingDelegates<T>.ToNative toNative)
     {
         int alignment = _elementProp.Alignment;
         byte* temp = stackalloc byte[_elementProp.Size + alignment - 1];
-        IntPtr tempPtr = Bind_FProperty.AlignBuffer(temp, alignment);
-        
-        _elementProp.InitializeValue(tempPtr);
-        try
-        {
-            toNative(tempPtr, 0, item);
-            AddElement(tempPtr);
-        }
-        finally
-        {
-            _elementProp.DestroyValue(tempPtr);
-        }
+        using var element = new ScopedPropertyValue(_elementProp, temp, alignment);
+        toNative(element.Address, 0, item);
+        AddElement(element.Address);
     }
     
     internal int FindOrAddElement<T>(T item, MarshallingDelegates<T>.ToNative toNative)
     {
         int alignment = _elementProp.Alignment;
         byte* temp = stackalloc byte[_elementProp.Size + alignment - 1];
-        IntPtr tempPtr = Bind_FProperty.AlignBuffer(temp, alignment);
-        
-        _elementProp.InitializeValue(tempPtr);
-        try
-        {
-            toNative(tempPtr, 0, item);
-            return FindOrAddElement(tempPtr);
-        }
-        finally
-        {
-            _elementProp.DestroyValue(tempPtr);
-        }
+        using var element = new ScopedPropertyValue(_elementProp, temp, alignment);
+        toNative(element.Address, 0, item);
+        return FindOrAddElement(element.Address);
     }
 
     /// <summary>

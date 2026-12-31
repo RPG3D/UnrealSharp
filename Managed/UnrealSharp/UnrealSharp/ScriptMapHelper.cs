@@ -107,19 +107,14 @@ internal unsafe struct ScriptMapHelper
         // UnrealSharp Mobile: keys and values have independent UE alignment requirements.
         int keyAlignment = _keyProp.Alignment;
         byte* keyBuffer = stackalloc byte[_keyProp.Size + keyAlignment - 1];
-        IntPtr keyPtr = Bind_FProperty.AlignBuffer(keyBuffer, keyAlignment);
-        _keyProp.InitializeValue(keyPtr);
-        keyToNative(keyPtr, 0, key);
-        
+        using var nativeKey = new ScopedPropertyValue(_keyProp, keyBuffer, keyAlignment);
+        keyToNative(nativeKey.Address, 0, key);
+
         int valueAlignment = _valueProp.Alignment;
         byte* valueBuffer = stackalloc byte[_valueProp.Size + valueAlignment - 1];
-        IntPtr valuePtr = Bind_FProperty.AlignBuffer(valueBuffer, valueAlignment);
-        _valueProp.InitializeValue(valuePtr);
-        valueToNative(valuePtr, 0, value);
-        
-        Bind_FScriptMapHelper.CallAddPair(_mapProperty.Property, MapAddress, keyPtr, valuePtr);
-        
-        _keyProp.DestroyValue(keyPtr);
-        _valueProp.DestroyValue(valuePtr);
+        using var nativeValue = new ScopedPropertyValue(_valueProp, valueBuffer, valueAlignment);
+        valueToNative(nativeValue.Address, 0, value);
+
+        Bind_FScriptMapHelper.CallAddPair(_mapProperty.Property, MapAddress, nativeKey.Address, nativeValue.Address);
     }
 }

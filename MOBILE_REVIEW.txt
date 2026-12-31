@@ -47,6 +47,7 @@ Actor 默认类型和变换、软引用相等性、编辑器焦点热重载。�
 - Bind_UFunction 按 NumParms 计算最大对齐，排除蓝图局部变量。Bind_FProperty、
   Bind_UScriptStruct 和 NativeProperty 提供属性及结构对齐。UHT 和托管 GlueGenerator、
   MapBase、ScriptMapHelper、ScriptSetHelper、InstancedStruct 共用 AlignBuffer。
+  ScopedPropertyValue 在异常退出时也会析构容器临时值。
   解释器的 stackalloc 无法保证 FTransform 等类型的对齐。原生与托管生成物必须一起更新。
   GlueGenerator 注册类型时使用全局限定名以避免相对命名空间歧义。
 
@@ -66,12 +67,21 @@ Mono 配置下执行 BuildUserGlue、BuildUserSolution，核对 6 个 Glue 和 1
 目标                  原生编译链接          托管发布       SDK DLL 哈希
 Android arm64 Mono    通过                  通过           257 个一致
 Android arm64 CoreCLR 通过                  通过           181 个一致
-iOS arm64 Mono        未执行                通过           257 个一致
-iOS arm64 CoreCLR     未执行                通过           181 个一致
+iOS arm64 Mono        通过                  通过           257 个一致
+iOS arm64 CoreCLR     通过                  通过           181 个一致
 
 Android NDK r28。readelf 检查两次链接产物分别依赖 libmonosgen-2.0.so 和 libcoreclr.so。
 四组发布均核对 6 个 Glue 和 15 个用户程序集。iOS 使用 ios-arm64 和对应 SDK BCL，
-复用了 Android Game 的 UHT 输出，覆盖托管发布流程。iOS 原生绑定与链接需在 Mac 环境验证。
+通过 XCodeCross d64ceff 的 UE 5.9 独立 UBT 在 Windows 上生成 iOS Game 绑定。
+iPhoneOS 26.5，NDK r29 Clang，目标 arm64-apple-ios17.0。核对两次 Game 收据、
+Mach-O 的平台与 LC_MAIN。Mono 定义 mono_jit_init_version 和 CoreLib AOT 注册符号。
+CoreCLR 依赖 @rpath/CoreCLR.framework/CoreCLR，导入 initialize、create_delegate、shutdown。
+独立工具链未展开 CoreCLR.embeddedframework.zip，需在隔离目录解压后通过
+AdditionalLinkerFlags 增加 -F<解压目录>/CoreCLR.embeddedframework。默认搜索目录缺失有警告。
+Mono 的 System.Private.CoreLib.dll.a 标记为 26.5，低于此版本的设备仍需验证。
+审查后 Map 和 Set 使用 ScopedPropertyValue 管理已初始化的临时值。独立夹具使用替身属性和
+原生回调，验证正常写入、键封送异常、值封送异常和写入异常时的对齐及析构次数。
+两组 iOS 发布都复测了该修改，Android 与 Win64 的构建结果来自此修改前。
 在隔离目录模拟替换中断，留下单个 CoreLib 和上一次完整备份。下一次发布因模拟器 SDK
 缺失而按预期失败，验证已恢复的入口 DLL 哈希、清单及整套 iOS CoreCLR BCL。
 本次范围不含 Cook、APK/IPA、签名安装、真机执行、热重载、低版本 iOS、Shipping 或长期运行。
