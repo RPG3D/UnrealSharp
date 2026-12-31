@@ -6,9 +6,15 @@ namespace UnrealSharp.Interop;
 [NativeCallbacks] 
 public static unsafe partial class Bind_FProperty
 {
+    // UE property alignments are powers of two. The caller reserves alignment - 1 extra bytes.
+    public static IntPtr AlignBuffer(byte* allocation, int alignment)
+        => (IntPtr)(((nuint)allocation + (nuint)alignment - 1) & ~((nuint)alignment - 1));
+
     public static delegate* unmanaged<IntPtr, string, IntPtr> GetNativePropertyFromName;
     public static delegate* unmanaged<IntPtr, int> GetPropertyOffset;
     public static delegate* unmanaged<IntPtr, int> GetSize;
+    // UnrealSharp Mobile: respect over-aligned properties in temporary container buffers.
+    public static delegate* unmanaged<IntPtr, int> GetMinAlignment;
     public static delegate* unmanaged<IntPtr, int> GetArrayDim;
     public static delegate* unmanaged<IntPtr, IntPtr, void> DestroyValue;
     public static delegate* unmanaged<IntPtr, IntPtr, void> DestroyValue_InContainer;

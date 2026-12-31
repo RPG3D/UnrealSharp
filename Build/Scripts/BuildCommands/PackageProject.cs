@@ -50,16 +50,19 @@ public class PackageProject : BuildCommand
         string PublishFolder = PathUtilities.BuildOutputPath(options.ArchiveDirectory);
         CleanBuildArtifacts(PublishFolder);
 
-        string RuntimeIdentifier = DotNetSdkUtilities.GetDotNetRuntimeIdentifier(options.TargetPlatform, options.TargetArchitecture);
-        IList<string> Arguments = BuildBaseArguments(RuntimeIdentifier, options, PublishFolder);
-
-        BuildBindingsSolution(Arguments, options.BuildConfiguration);
-        BuildUserBindings(PublishFolder, options, Arguments);
-        BuildUserSolution(PublishFolder, Arguments, options);
-        
-        EmitInstalledFlagFile(PublishFolder);
-
+        PublishManagedCode(options, PublishFolder);
         LoggerUtilities.LogUnrealSharpInfo($"Packaging complete. Published files: {PublishFolder}");
+    }
+
+    // UnrealSharp Mobile: share the binding, glue and user build order. The mobile command owns staging and SDK selection.
+    protected void PublishManagedCode(PackagingOptions options, string publishFolder)
+    {
+        string rid = DotNetSdkUtilities.GetDotNetRuntimeIdentifier(options.TargetPlatform, options.TargetArchitecture);
+        IList<string> arguments = BuildBaseArguments(rid, options, publishFolder);
+        BuildBindingsSolution(arguments, options.BuildConfiguration, publishFolder);
+        BuildUserBindings(publishFolder, options, arguments);
+        BuildUserSolution(publishFolder, arguments, options);
+        EmitInstalledFlagFile(publishFolder);
     }
 
     private PackagingOptions ParseOptionsFromCommandLine()
@@ -111,6 +114,12 @@ public class PackageProject : BuildCommand
             throw new NotSupportedException("Native AOT packaging is not currently supported. This option is reserved for future use and should not be set.");
         }
 
+        // UnrealSharp Mobile: the archive path runs too late for UE to collect managed UFS content.
+        if (options.TargetPlatform == UnrealTargetPlatform.Android || options.TargetPlatform == UnrealTargetPlatform.IOS)
+        {
+            throw new NotSupportedException("Use PackageProjectMobile to stage managed assemblies before Cook.");
+        }
+
         string HostFxrPath = DotNetUtilities.LatestHostFxrPath;
         if (!File.Exists(HostFxrPath))
         {
@@ -128,7 +137,7 @@ public class PackageProject : BuildCommand
         }
     }
 
-    private static void CleanBuildArtifacts(string folder)
+    protected static void CleanBuildArtifacts(string folder)
     {
         if (!Directory.Exists(folder))
         {
@@ -159,13 +168,15 @@ public class PackageProject : BuildCommand
 
     private static IList<string> BuildBaseArguments(string runtimeIdentifier, PackagingOptions options, string publishFolder)
     {
+        // UnrealSharp Mobile: UBT links the SDK runtime and UAT supplies its matching BCL.
+        bool sdkHosted = options.TargetPlatform == UnrealTargetPlatform.Android || options.TargetPlatform == UnrealTargetPlatform.IOS;
         return
         [
             "--runtime", runtimeIdentifier,
 
             "-p:UseDefaultOutputPath=true",
             
-            $"-p:PublishSelfContained={(options.NativeAot ? "false" : "true")}",
+            $"-p:PublishSelfContained={(options.NativeAot || sdkHosted ? "false" : "true")}",
 
             $"-p:UETargetType={options.TargetType}",
             $"-p:UEBuildConfig={options.BuildConfiguration}",
@@ -174,13 +185,13 @@ public class PackageProject : BuildCommand
         ];
     }
 
-    private void BuildBindingsSolution(IList<string> arguments, UnrealTargetConfiguration buildConfig)
+    protected virtual void BuildBindingsSolution(IList<string> arguments, UnrealTargetConfiguration buildConfig, string publishFolder)
     {
         string BindingsPath = Path.Combine(this.GetUnrealSharpRootFolder(), ManagedFolderName, BindingsProjectFolder);
         BuildCommands.BuildSolution.RunBuild(BindingsPath, buildConfig, publish: true, arguments);
     }
 
-    private void BuildUserSolution(string publishFolder, IList<string> buildArguments, PackagingOptions options)
+    protected virtual void BuildUserSolution(string publishFolder, IList<string> buildArguments, PackagingOptions options)
     {
         ManagedBuildTarget Target = new(options.TargetPlatform, options.TargetType, options.BuildConfiguration);
         List<FileInfo> ProjectFiles = this.GetManagedProjectFiles(Target)

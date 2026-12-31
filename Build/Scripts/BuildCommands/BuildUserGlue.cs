@@ -188,6 +188,15 @@ public class BuildUserGlue : BuildCommand
 
     private static void AddUserProjectReferences(BuildCommand command)
     {
+        // UnrealSharp Mobile: projects with explicit glue references must also build on hosts without the editor binaries.
+        var projectDirectory = new DirectoryReference(command.GetProjectRootFolder());
+        var config = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectDirectory, BuildHostPlatform.Current.Platform);
+        if (config.GetBool("UnrealSharp.Build", "bAutoAddGlueReferences", out bool autoAddReferences) && !autoAddReferences)
+        {
+            LoggerUtilities.LogUnrealSharpInfo("Automatic user-project glue references are disabled by project configuration.");
+            return;
+        }
+
         string GlueFileName = AssemblyUtilities.MakeLoadOrderFileName(LoadOrderUtilities.GlueLoadOrderName);
         string GlueSource = PathUtilities.BuildOutputPath(command.GetProjectRootFolder());
         string GlueManifest = Path.Combine(GlueSource, GlueFileName);

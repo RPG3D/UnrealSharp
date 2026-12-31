@@ -7,7 +7,8 @@ namespace UnrealSharp.Plugins;
 
 public static class PluginLoader
 {
-	private static readonly Dictionary<string, Plugin> Plugins = [];
+	// UnrealSharp Mobile: match UE assembly names across platforms. Remove failed entries so a retry can load them.
+	private static readonly Dictionary<string, Plugin> Plugins = new(StringComparer.OrdinalIgnoreCase);
 
 	public static Assembly? LoadPlugin(string assemblyPath, bool isCollectible)
 	{
@@ -23,10 +24,17 @@ public static class PluginLoader
 			Plugin plugin = new Plugin(assemblyName, isCollectible, assemblyPath);
 			Plugins.Add(assemblyName.Name!, plugin);
 
-			if (!plugin.Load())
+			try
+			{
+				if (!plugin.Load())
+				{
+					throw new InvalidOperationException($"Failed to load plugin: {assemblyName}");
+				}
+			}
+			catch
 			{
 				Plugins.Remove(assemblyName.Name!);
-				throw new InvalidOperationException($"Failed to load plugin: {assemblyName}");
+				throw;
 			}
 
 			LogUnrealSharpPlugins.Log($"Successfully loaded plugin: '{assemblyName}' at '{assemblyPath}'");

@@ -13,6 +13,8 @@ internal class NativeProperty
     internal readonly IntPtr Property;
     internal int Offset => Bind_FProperty.CallGetPropertyOffset(Property);
     internal int Size => Bind_FProperty.CallGetSize(Property);
+    // UnrealSharp Mobile: stackalloc alone can under-align UE values on arm64 interpreters.
+    internal int Alignment => Bind_FProperty.CallGetMinAlignment(Property);
     internal int ArrayDim => Bind_FProperty.CallGetArrayDim(Property);
     
     internal void DestroyValue(IntPtr valueAddress) => Bind_FProperty.CallDestroyValue(Property, valueAddress);

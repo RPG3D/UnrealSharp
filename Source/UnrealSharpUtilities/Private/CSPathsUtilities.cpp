@@ -20,12 +20,17 @@ FString UnrealSharp::Paths::GetUnrealSharpDirectory()
 
 FString UnrealSharp::Paths::GetPluginAssembliesPath()
 {
+// UnrealSharp Mobile: UAT stages plugin and user assemblies together in UFS.
+#if PLATFORM_ANDROID || PLATFORM_IOS
+    return GetUserAssemblyDirectory();
+#else
     if (InstallationUtilities::IsUnrealSharpInstalled())
     {
         return GetUserAssemblyDirectory();
     }
     
     return FPaths::Combine(GetPluginDirectory(), DotNetUtilities::GetManagedBinaries());
+#endif
 }
 
 FString UnrealSharp::Paths::GetUnrealSharpPluginsPath()
@@ -44,7 +49,14 @@ FString UnrealSharp::Paths::GetUnrealSharpBuildToolPath()
 
 FString UnrealSharp::Paths::GetUserAssemblyDirectory()
 {
+// UnrealSharp Mobile: keep these UFS paths in sync with PackageProjectMobile and platform Game.ini.
+#if PLATFORM_ANDROID
+    return FPaths::ProjectContentDir() / TEXT("Managed/Android");
+#elif PLATFORM_IOS
+    return FPaths::ProjectContentDir() / TEXT("Managed/IOS");
+#else
     return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), DotNetUtilities::GetManagedBinaries()));
+#endif
 }
 
 FString UnrealSharp::Paths::GetUnrealSharpMetadataPath()

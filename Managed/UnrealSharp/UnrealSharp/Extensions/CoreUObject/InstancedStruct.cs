@@ -110,10 +110,13 @@ public struct FInstancedStruct : MarshalledStruct<FInstancedStruct>, IDisposable
         unsafe
         {
             var instancedStruct = new FInstancedStruct();
-            Span<byte> data = stackalloc byte[T.GetNativeDataSize()];
             IntPtr nativeStruct = T.GetNativeClassPtr();
-            fixed (byte* dataPtr = data)
+            // UnrealSharp Mobile: align the native struct before the interpreter marshals it.
+            int alignment = Bind_UScriptStruct.CallGetNativeStructAlignment(nativeStruct);
+            Span<byte> data = stackalloc byte[T.GetNativeDataSize() + alignment - 1];
+            fixed (byte* allocation = data)
             {
+                byte* dataPtr = (byte*)Bind_FProperty.AlignBuffer(allocation, alignment);
                 value.ToNative((IntPtr) dataPtr);
                 Bind_FInstancedStruct.CallInitializeAs(ref instancedStruct._manager!.StructData, nativeStruct, (IntPtr)dataPtr);
                 Bind_UScriptStruct.CallNativeDestroy(nativeStruct, (IntPtr)dataPtr);

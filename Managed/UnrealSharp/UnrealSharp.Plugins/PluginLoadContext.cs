@@ -4,9 +4,9 @@ using System.IO;
 
 namespace UnrealSharp.Plugins;
 
-public class PluginLoadContext : AssemblyLoadContext
+public partial class PluginLoadContext : AssemblyLoadContext
 {
-    private readonly AssemblyDependencyResolver _resolver;
+    private readonly AssemblyDependencyResolver? _resolver;
 
     public PluginLoadContext(string pluginName, AssemblyDependencyResolver resolver, bool isCollectible) : base(pluginName, isCollectible)
     {
@@ -26,8 +26,18 @@ public class PluginLoadContext : AssemblyLoadContext
             return loadedAssembly;
         }
         
-        string? assemblyPath = _resolver.ResolveAssemblyToPath(assemblyName);
-        
+        string? assemblyPath = _resolver?.ResolveAssemblyToPath(assemblyName);
+        // UnrealSharp Mobile: only embedded hosts lack the hostpolicy resolver.
+        if (_resolver == null)
+        {
+            Assembly? shared = ResolveEmbeddedAssembly(assemblyName, out assemblyPath);
+            if (shared != null)
+            {
+                AssemblyCache.AddAssembly(shared);
+                return shared;
+            }
+        }
+
         Assembly? newAssembly;
         if (string.IsNullOrEmpty(assemblyPath))
         {

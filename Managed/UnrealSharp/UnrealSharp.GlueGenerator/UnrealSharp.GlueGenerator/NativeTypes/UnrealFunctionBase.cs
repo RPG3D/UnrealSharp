@@ -339,7 +339,9 @@ public abstract record UnrealFunctionBase : UnrealStruct
 
         builder.BeginUnsafeBlock();
 
-        builder.AllocateParameterBuffer(SizeVariableName);
+        // UnrealSharp Mobile: the parameter list can require more alignment than stackalloc provides.
+        builder.AllocateParameterBuffer(SizeVariableName,
+            $"Bind_UFunction.CallGetNativeFunctionParamsAlignment({FunctionNativePtr})");
         builder.AppendLine($"Bind_UFunction.CallInitializeFunctionParams({FunctionNativePtr}, {SourceGenUtilities.ParamsBuffer});");
         builder.AppendLine("try");
         builder.OpenBrace();

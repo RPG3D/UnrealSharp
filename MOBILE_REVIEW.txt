@@ -1,0 +1,77 @@
+UnrealSharp Mobile20261231 移植记录
+
+官方基线为 UnrealSharp/UnrealSharp main 5d53b9fd，SDK 子模块为 00a8e50。
+对照分支 mobile20261120 的末次官方基线为 2c1d078d。其后的三个官方提交改动了
+Actor 默认类型和变换、软引用相等性、编辑器焦点热重载。相关六个文件采用官方实现。
+官方仍只声明 Win64 与 Mac，默认宿主使用 hostfxr，发布目标为桌面归档。
+
+下次升级先查 git diff upstream/main，再搜索 UnrealSharp Mobile:。
+.uplugin 与 .gitmodules 按各自格式声明平台和 SDK。实现理由在此记录。
+发布入口和配置见 README_Mobile.md，升级原则见 MOBILE_PORTING_GUIDE.md。
+
+宿主和加载
+
+- UnrealSharpCore.Build.cs 依赖 DotNetRuntimeSDK，由 SDK 决定编译宏、原生链接和平台载荷。
+  CSDotNetRuntimeHost.h 只暴露活动后端的状态。CSDotNetRuntimeHost.cpp 共用回调和失败检查，
+  桌面 CoreCLR 继续用官方 hostfxr。官方具备同等嵌入入口后可删除对应分支。
+- CSDotNetRuntimeHost_Mono.cpp 处理 UFS 预加载、Mono image 生命周期、iOS CoreLib AOT
+  和解释执行。Mono 编辑器保留 JIT 和显式 -DotNetInterp。解释模式热更新须通过实际调用验收。
+- CSDotNetRuntimeHost_MobileCoreClr.cpp 使用原生宿主 API、TPA 和 CoreLib probe。
+  UE 读取 UFS，运行时需要物理文件。缓存文件按块比较，关闭临时文件后再原子替换。
+  运行时能完整直接加载 UFS 时可移除物理缓存。
+- CSPathsUtilities.cpp 令插件和用户程序集指向同一平台目录。Main.cs 和 Main_Mobile.cs
+  共享初始化过程。Plugin.cs 根据宿主能力选择上下文。PluginLoadContext.Embedded.cs 负责
+  无 hostpolicy 的依赖解析，显式目录仍允许加载私有依赖。PluginLoader.cs 清理加载异常留下的条目。
+
+发布
+
+- PackageProject.cs 共用绑定、Glue、用户工程、完成标记的执行顺序。PackageProjectMobile.cs
+  负责设备约束、分析器隔离、SDK CoreLib 主版本检查、原生 NuGet 检查和目录恢复。
+  同一项目一次只允许一个移动发布。完整目录包含入口、CoreLib 和完成标记。
+  AndroidGame.ini 与 IOSGame.ini 在 Stage 收集平台 UFS，托管增量可独立于 UBT 更新。
+- DotNetSdkUtilities.cs 解析移动 RID，区分 iOS 真机与模拟器。UnrealSharp.Automation.props
+  使用引擎规则中的 UE 版本宏，确保与 UHT API 对应。BuildUserGlue.cs 尊重显式引用配置。
+- UnrealSharp.Shared.props 和 UnrealSharp.Mobile.targets 只为导入共享配置的项目重定向
+  框架和 Glue 清单中的引用。冷构建发现一个普通依赖手写了编辑器路径，由该项目改为导入
+  共享 props 并保留实际用到的 Glue 引用。插件内没有项目名称或业务目录规则。
+  上游能在完整工程图中隔离目标引用与宿主分析器后可移除此适配。
+
+原生互操作
+
+- NativeCallbacksWrapperGenerator.Interop.cs 对字符串生成 UTF-8 缓冲，对可直接传递的
+  byref 参数进行固定。保留源和 PE 元数据检查，避免将带 MarshalAs 或自动布局的结构误判为
+  可直接传递。NativeCallbacksWrapperGeneratorTests.cs 覆盖这些边界。
+- Bind_FScriptSet 两端与 ScriptSet、ScriptSetHelper 一起修改。由原生 FProperty 完成
+  哈希、比较和复制，避免解释器将托管委托转换为原生函数。UE 5.9 的 AddElement 使用
+  CopySingleValueToScriptVM，因此保留 CopySingleValue 语义。底层 ABI 变化需要重新编译。
+- Bind_UFunction 按 NumParms 计算最大对齐，排除蓝图局部变量。Bind_FProperty、
+  Bind_UScriptStruct 和 NativeProperty 提供属性及结构对齐。UHT 和托管 GlueGenerator、
+  MapBase、ScriptMapHelper、ScriptSetHelper、InstancedStruct 共用 AlignBuffer。
+  解释器的 stackalloc 无法保证 FTransform 等类型的对齐。原生与托管生成物必须一起更新。
+  GlueGenerator 注册类型时使用全局限定名以避免相对命名空间歧义。
+
+与旧分支的取舍
+
+- 本轮聚焦移动宿主、发布和 ABI。旧版 Android EventPipe 启动选项、数组批量复制、
+  编辑器工程模板及输出重排、通用构建互斥锁、GC 引用改造、Cook 子进程和退出策略、
+  按项目名监听共享源码目录的补丁均暂留旧分支。相应的性能、同目录热重载和 Cook 行为
+  需独立复测。旧版四组设备结果仅用于追溯。
+
+本轮验证（2026-12-31）
+
+Windows 本机 UE 5.9.0 CL 61469031，SharpDemo 隔离源码副本，Development。
+源生成器测试 29 通过。Win64 Editor 使用 Mono 和桌面 CoreCLR 分别编译链接。
+Mono 配置下执行 BuildUserGlue、BuildUserSolution，核对 6 个 Glue 和 19 个用户程序集。
+
+目标                  原生编译链接          托管发布       SDK DLL 哈希
+Android arm64 Mono    通过                  通过           257 个一致
+Android arm64 CoreCLR 通过                  通过           181 个一致
+iOS arm64 Mono        未执行                通过           257 个一致
+iOS arm64 CoreCLR     未执行                通过           181 个一致
+
+Android NDK r28。readelf 检查两次链接产物分别依赖 libmonosgen-2.0.so 和 libcoreclr.so。
+四组发布均核对 6 个 Glue 和 15 个用户程序集。iOS 使用 ios-arm64 和对应 SDK BCL，
+复用了 Android Game 的 UHT 输出，覆盖托管发布流程。iOS 原生绑定与链接需在 Mac 环境验证。
+在隔离目录模拟替换中断，留下单个 CoreLib 和上一次完整备份。下一次发布因模拟器 SDK
+缺失而按预期失败，验证已恢复的入口 DLL 哈希、清单及整套 iOS CoreCLR BCL。
+本次范围不含 Cook、APK/IPA、签名安装、真机执行、热重载、低版本 iOS、Shipping 或长期运行。

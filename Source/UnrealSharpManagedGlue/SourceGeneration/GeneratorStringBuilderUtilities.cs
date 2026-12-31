@@ -168,16 +168,19 @@ public static class GeneratorStringBuilderUtilities
         stringBuilder.AppendLine($"static readonly IntPtr NativeClassPtr = UnrealSharp.Core.NativeReflectionHelper.GetNativeField(typeof({structType.GetStructName()}), \"{structType.SourceName}\");");
     }
     
-    public static void AppendStackAlloc(this GeneratorStringBuilder stringBuilder, string sizeVariableName)
+    // UnrealSharp Mobile: mirror GlueGenerator for both UFunction and FProperty scratch buffers.
+    public static void AppendStackAlloc(this GeneratorStringBuilder stringBuilder, string sizeVariableName, string alignmentExpression)
     {
-        stringBuilder.AppendLine($"byte* paramsBufferAllocation = stackalloc byte[{sizeVariableName}];");
-        stringBuilder.AppendLine("nint paramsBuffer = (nint) paramsBufferAllocation;");
+        stringBuilder.AppendLine($"int paramsBufferAlignment = {alignmentExpression};");
+        stringBuilder.AppendLine($"byte* paramsBufferAllocation = stackalloc byte[{sizeVariableName} + paramsBufferAlignment - 1];");
+        stringBuilder.AppendLine("nint paramsBuffer = global::UnrealSharp.Interop.Bind_FProperty.AlignBuffer(paramsBufferAllocation, paramsBufferAlignment);");
     }
 
     public static void AppendStackAllocFunction(this GeneratorStringBuilder stringBuilder, string sizeVariableName, string structName, bool appendInitializer = true)
     {
-        stringBuilder.AppendStackAlloc(sizeVariableName);
-        
+        stringBuilder.AppendStackAlloc(sizeVariableName,
+            $"{ExporterCallbacks.Bind_UFunction}.CallGetNativeFunctionParamsAlignment({structName})");
+
         if (appendInitializer)
         {
             stringBuilder.AppendLine($"{ExporterCallbacks.Bind_UFunction}.CallInitializeFunctionParams({structName}, paramsBuffer);");
@@ -186,7 +189,7 @@ public static class GeneratorStringBuilderUtilities
 
     public static void AppendStackAllocProperty(this GeneratorStringBuilder stringBuilder, string sizeVariableName, string sourcePropertyName)
     {
-        stringBuilder.AppendStackAlloc(sizeVariableName);
+        stringBuilder.AppendStackAlloc(sizeVariableName, $"CallGetMinAlignment({sourcePropertyName})");
         stringBuilder.AppendLine($"CallInitializeValue({sourcePropertyName}, paramsBuffer);");
     }
 }

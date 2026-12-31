@@ -18,6 +18,8 @@ public class UnrealSharpCore : ModuleRules
 				"GameplayTags", 
 				"UnrealSharpUtilities",
 				"UnrealSharpBinds",
+				// UnrealSharp Mobile: the SDK supplies UNREALSHARP_MONO, platform linkage and native staging.
+				"DotNetRuntimeSDK",
 			}
 			);
 		

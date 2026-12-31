@@ -8,10 +8,10 @@
 #include "HAL/PlatformProcess.h"
 #include "Misc/Paths.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 using namespace UnrealSharp;
-
-static_assert(sizeof(DotNetUtilities::FHostChar) == sizeof(char_t), "FHostChar does not match hostfxr's char_t.");
 
 FCSDotNetRuntimeHost::~FCSDotNetRuntimeHost()
 {
@@ -20,6 +20,23 @@ FCSDotNetRuntimeHost::~FCSDotNetRuntimeHost()
 
 bool FCSDotNetRuntimeHost::InitializeManagedRuntime()
 {
+	// UnrealSharp Mobile: the SDK hosts resolve the same entry ABI without desktop hostfxr. Check all results below.
+	FCSInitializationResult InitializationResult;
+#if UNREALSHARP_MONO
+	if (!InitializeMono(Paths::GetUserAssemblyDirectory(), InitializationResult))
+	{
+		UE_LOGFMT(LogUnrealSharp, Fatal, "Failed to initialize the Mono host.");
+	}
+#else
+#if PLATFORM_ANDROID || PLATFORM_IOS
+	FString UserWorkingDirectory = Paths::GetUserAssemblyDirectory();
+	FInitializeUnrealSharp InitializeUnrealSharp = InitializeMobileCoreClr(UserWorkingDirectory);
+	if (!InitializeUnrealSharp)
+	{
+		UE_LOGFMT(LogUnrealSharp, Fatal, "Failed to initialize the embedded CoreCLR host.");
+	}
+#else
+	static_assert(sizeof(DotNetUtilities::FHostChar) == sizeof(char_t), "FHostChar must match hostfxr char_t.");
 	load_assembly_and_get_function_pointer_fn LoadAssemblyAndGetFunctionPointer = InitializeHost();
 	if (!LoadAssemblyAndGetFunctionPointer)
 	{
@@ -49,9 +66,8 @@ bool FCSDotNetRuntimeHost::InitializeManagedRuntime()
 		UE_LOGFMT(LogUnrealSharp, Fatal, "Failed to load assembly '{0}'. hostfxr error code: {1}", UnrealSharpLibraryAssembly, ErrorCode);
 	}
 
+#endif
 	const FTCHARToUTF8 WorkingDirectoryUtf8(*UserWorkingDirectory);
-
-	FCSInitializationResult InitializationResult;
 
 	InitializeUnrealSharp(
 		(const UTF8CHAR*)WorkingDirectoryUtf8.Get(),
@@ -59,13 +75,14 @@ bool FCSDotNetRuntimeHost::InitializeManagedRuntime()
 		(const void*)&FCSBindsRegistry::GetBoundFunction,
 		&GetManagedCallbacks(),
 		&InitializationResult);
+#endif
 
 	if (!InitializationResult.bSuccess)
 	{
 		UE_LOGFMT(LogUnrealSharp, Fatal, "Failed to initialize UnrealSharp! Exception:\n{0}", FString(StringCast<TCHAR>(InitializationResult.Message)));
 	}
 
-#if !(UE_BUILD_SHIPPING)
+#if !UE_BUILD_SHIPPING && !PLATFORM_ANDROID && !PLATFORM_IOS
 	if (FParse::Param(FCommandLine::Get(), TEXT("-waitformanageddebugger")))
 	{
 		while (!FPlatformMisc::IsDebuggerPresent());
@@ -75,6 +92,8 @@ bool FCSDotNetRuntimeHost::InitializeManagedRuntime()
 	return true;
 }
 
+// UnrealSharp Mobile: embedded backends own shutdown in their respective translation units.
+#if !UNREALSHARP_MONO && !PLATFORM_ANDROID && !PLATFORM_IOS
 void FCSDotNetRuntimeHost::ShutdownManagedRuntime()
 {
 	if (RuntimeHost)
@@ -239,3 +258,4 @@ load_assembly_and_get_function_pointer_fn FCSDotNetRuntimeHost::ConfigureRuntime
 
 	return reinterpret_cast<load_assembly_and_get_function_pointer_fn>(LoadAssemblyAndGetFunctionPointer);
 }
+#endif

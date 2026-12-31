@@ -7,6 +7,8 @@ namespace UnrealSharp.Interop;
 public static unsafe partial class Bind_UScriptStruct
 {
     public static delegate* unmanaged<IntPtr, int> GetNativeStructSize;
+    // UnrealSharp Mobile: instanced structs need the native alignment even on an interpreter stack.
+    public static delegate* unmanaged<IntPtr, int> GetNativeStructAlignment;
 
     public static delegate* unmanaged<IntPtr, IntPtr, IntPtr, NativeBool> NativeCopy;
     
