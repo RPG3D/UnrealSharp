@@ -151,19 +151,30 @@ public class ArrayCopyMarshaller<T>
         _innerTypeFromNative = fromNative;
         _innerTypeToNative = toNative;
 
-        // Unmanaged structs can still require conversion. Only bypass the exact
-        // blittable delegate pair emitted by UHT, never custom or multicast delegates.
-        _copyBlittable = !RuntimeHelpers.IsReferenceOrContainsReferences<T>()
-            && IsBlittableMarshaller(toNative) && IsBlittableMarshaller(fromNative);
+        _copyBlittable = CanCopyDirectly(toNative, fromNative);
     }
 
-    private static bool IsBlittableMarshaller(Delegate? converter)
+    private static bool CanCopyDirectly(Delegate? toNative, Delegate? fromNative)
     {
-        if (converter is not { HasSingleTarget: true, Target: null }) return false;
-        Type? type = converter.Method.DeclaringType;
-        return type is { IsConstructedGenericType: true }
-            && type.GetGenericTypeDefinition() == typeof(BlittableMarshaller<>)
-            && type.GenericTypeArguments[0] == typeof(T);
+        // Never bypass a custom conversion, even for unmanaged elements.
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<T>()
+            || toNative is not { HasSingleTarget: true, Target: null }
+            || fromNative is not { HasSingleTarget: true, Target: null }) return false;
+
+        Type? type = toNative.Method.DeclaringType;
+        if (type is not { IsConstructedGenericType: true } || type != fromNative.Method.DeclaringType
+            || type.GenericTypeArguments[0] != typeof(T)) return false;
+
+        Type marshaller = type.GetGenericTypeDefinition();
+        if (marshaller == typeof(BlittableMarshaller<>)) return true;
+        if (marshaller != typeof(StructMarshaller<>)) return false;
+
+        // These generated structs marshal only scalar fields. Verify the actual
+        // engine layout before copying any bytes, including BGRA channel order.
+        if (typeof(T) == typeof(CoreUObject.FVector4)) return CoreUObject.FVector4.HasNativeArrayLayout();
+        if (typeof(T) == typeof(CoreUObject.FColor)) return CoreUObject.FColor.HasNativeArrayLayout();
+        if (typeof(T) == typeof(CoreUObject.FIntVector)) return CoreUObject.FIntVector.HasNativeArrayLayout();
+        return false;
     }
 
     public unsafe void ToNative(IntPtr nativeBuffer, int arrayIndex, IEnumerable<T> obj)
