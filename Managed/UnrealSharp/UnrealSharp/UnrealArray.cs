@@ -1,4 +1,5 @@
-﻿using System.Runtime.InteropServices;
+﻿using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using UnrealSharp.Core;
 using UnrealSharp.Core.Marshallers;
 using UnrealSharp.Interop;
@@ -142,57 +143,84 @@ public class ArrayCopyMarshaller<T>
     private readonly IntPtr _nativeProperty;
     private readonly MarshallingDelegates<T>.ToNative _innerTypeToNative;
     private readonly MarshallingDelegates<T>.FromNative _innerTypeFromNative;
+    private readonly bool _copyBlittable;
 
     public ArrayCopyMarshaller(IntPtr nativeProperty, MarshallingDelegates<T>.ToNative toNative, MarshallingDelegates<T>.FromNative fromNative)
     {
         _nativeProperty = nativeProperty;
         _innerTypeFromNative = fromNative;
         _innerTypeToNative = toNative;
+
+        // Unmanaged structs can still require conversion. Only bypass the exact
+        // blittable delegate pair emitted by UHT, never custom or multicast delegates.
+        _copyBlittable = !RuntimeHelpers.IsReferenceOrContainsReferences<T>()
+            && IsBlittableMarshaller(toNative) && IsBlittableMarshaller(fromNative);
     }
 
-    public void ToNative(IntPtr nativeBuffer, int arrayIndex, IEnumerable<T> obj)
+    private static bool IsBlittableMarshaller(Delegate? converter)
     {
-        unsafe
-        {
-            UnmanagedArray* mirror = (UnmanagedArray*)(nativeBuffer + arrayIndex * Marshal.SizeOf(typeof(UnmanagedArray)));
-            if (obj == null)
-            {
-                Bind_FArrayProperty.CallEmptyArray(_nativeProperty, mirror);
-                return;
-            }
+        if (converter is not { HasSingleTarget: true, Target: null }) return false;
+        Type? type = converter.Method.DeclaringType;
+        return type is { IsConstructedGenericType: true }
+            && type.GetGenericTypeDefinition() == typeof(BlittableMarshaller<>)
+            && type.GenericTypeArguments[0] == typeof(T);
+    }
 
-            var enumerable = obj.ToList();
-            int count = enumerable.Count;
-            
-            Bind_FArrayProperty.CallInitializeArray(_nativeProperty, mirror, count);
-            
-            for (int i = 0; i < count; ++i)
-            {
-                _innerTypeToNative(mirror->Data, i, enumerable.ElementAt(i));
-            }
+    public unsafe void ToNative(IntPtr nativeBuffer, int arrayIndex, IEnumerable<T> obj)
+    {
+        UnmanagedArray* mirror = (UnmanagedArray*)nativeBuffer + arrayIndex;
+        if (obj == null)
+        {
+            Bind_FArrayProperty.CallEmptyArray(_nativeProperty, mirror);
+            return;
+        }
+
+        // Materialize deferred and native-backed enumerables before resizing:
+        // the source may be a view of the same native array.
+        ReadOnlySpan<T> source = obj switch
+        {
+            T[] array => array,
+            List<T> list when list.GetType() == typeof(List<T>) => CollectionsMarshal.AsSpan(list),
+            _ => obj.ToArray()
+        };
+        Bind_FArrayProperty.CallInitializeArray(_nativeProperty, mirror, source.Length);
+        if (source.IsEmpty) return;
+
+        if (_copyBlittable)
+        {
+            source.CopyTo(new Span<T>(mirror->Data.ToPointer(), source.Length));
+            return;
+        }
+
+        for (int i = 0; i < source.Length; ++i)
+        {
+            _innerTypeToNative(mirror->Data, i, source[i]);
         }
     }
 
-    public List<T> FromNative(IntPtr nativeBuffer, int arrayIndex)
+    public unsafe List<T> FromNative(IntPtr nativeBuffer, int arrayIndex)
     {
-        unsafe
+        UnmanagedArray* array = (UnmanagedArray*)nativeBuffer + arrayIndex;
+        int count = array->ArrayNum;
+        List<T> result = new(count);
+        if (count == 0) return result;
+
+        if (_copyBlittable)
         {
-            List<T> result = [];
-            UnmanagedArray* array = (UnmanagedArray*)nativeBuffer;
-            for (int i = 0; i < array->ArrayNum; ++i)
-            {
-                result.Add(_innerTypeFromNative(array->Data, i));
-            }
+            CollectionsMarshal.SetCount(result, count);
+            new ReadOnlySpan<T>(array->Data.ToPointer(), count).CopyTo(CollectionsMarshal.AsSpan(result));
             return result;
         }
+
+        for (int i = 0; i < count; ++i)
+        {
+            result.Add(_innerTypeFromNative(array->Data, i));
+        }
+        return result;
     }
 
-    public void DestructInstance(IntPtr nativeBuffer, int arrayIndex)
+    public unsafe void DestructInstance(IntPtr nativeBuffer, int arrayIndex)
     {
-        unsafe
-        {
-            UnmanagedArray* mirror = (UnmanagedArray*)(nativeBuffer + arrayIndex * Marshal.SizeOf(typeof(UnmanagedArray)));
-            Bind_FArrayProperty.CallEmptyArray(_nativeProperty, mirror);
-        }
+        Bind_FArrayProperty.CallEmptyArray(_nativeProperty, (UnmanagedArray*)nativeBuffer + arrayIndex);
     }
 }
